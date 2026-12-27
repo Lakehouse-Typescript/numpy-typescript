@@ -1,0 +1,35 @@
+import np from "numpy-typescript";
+import { performance } from "node:perf_hooks";
+import { cpus } from "node:os";
+const rng = np.random.default_rng(42);
+const a = rng.normal(0, 1, [1024, 1024]),
+  b = rng.normal(0, 1, 1024),
+  m = a.slice(":256", ":256").copy(),
+  s = rng.normal(0, 1, 16384);
+function measure(name, fn) {
+  const times = [];
+  let checksum = 0;
+  for (let i = 0; i < 12; i++) {
+    const start = performance.now();
+    const output = fn();
+    const elapsed = performance.now() - start;
+    if (i >= 3) times.push(elapsed);
+    checksum += output.item(0);
+  }
+  if (!Number.isFinite(checksum))
+    throw Error(name + " produced an invalid result");
+  times.sort((a, b) => a - b);
+  console.log(name.padEnd(36), times[4].toFixed(3).padStart(9), "ms");
+}
+console.log(
+  process.version,
+  cpus()[0]?.model,
+  "— median of 9 runs after 3 warmups",
+);
+measure("add scalar to 1024 × 1024", () => a.add(2));
+measure("broadcast 1024 × 1024 + 1024", () => a.add(b));
+measure("sum 1024 × 1024", () => a.sum());
+measure("column means 1024 × 1024", () => a.mean(0));
+measure("multiply two 256 × 256 matrices", () => m.matmul(m));
+measure("real FFT, 16384 samples", () => np.fft.rfft(s).real);
+measure("inverse, 64 × 64", () => np.linalg.inv(m.slice(":64", ":64")));

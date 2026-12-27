@@ -1,0 +1,57 @@
+{
+  "name": "numpy-typescript",
+  "version": "0.1.0",
+  "description": "Compute with multidimensional typed arrays, broadcasting, statistics, linear algebra and Fourier transforms in Node.js and browsers.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./errors": {
+      "types": "./dist/error-catalog.d.ts",
+      "default": "./dist/error-catalog.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "keywords": [
+    "numpy",
+    "ndarray",
+    "typescript",
+    "linear-algebra",
+    "fft",
+    "statistics"
+  ],
+  "files": [
+    "dist",
+    "examples",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "FEATURES.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.types.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:parity": "npm run build && node reference/compare.mjs && node reference/exchange.mjs",
+    "test:package": "node scripts/package.mjs",
+    "test:browser": "npm run build && node scripts/browser.mjs",
+    "demo": "npm run build && node examples/fit.mjs && node examples/spectrum.mjs",
+    "bench": "npm run build && node scripts/bench.mjs",
+    "coverage": "npm run build && node --experimental-test-coverage --test-coverage-include='dist/*.js' --test test/*.test.mjs",
+    "format": "prettier --write src test examples reference/*.mjs scripts package.json tsconfig*.json README.md FEATURES.md",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "prettier": ">=3",
+    "typescript": ">=5.7"
+  }
+}

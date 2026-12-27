@@ -1,0 +1,164 @@
+import { type Input, asarray, zeros } from "./array.js";
+import { axisIndex, dim, integer, range, walk } from "./layout.js";
+import { result_type } from "./math.js";
+function compare(x: number, y: number) {
+  return Number.isNaN(x)
+    ? Number(!Number.isNaN(y))
+    : Number.isNaN(y)
+      ? -1
+      : x < y
+        ? -1
+        : x > y
+          ? 1
+          : 0;
+}
+function ordered(value: Input, axis: number | null, indices: boolean) {
+  const a = axis === null ? asarray(value).ravel() : asarray(value),
+    k = axisIndex(axis ?? 0, a.ndim);
+  const out = zeros(a.shape, indices ? "int32" : a.dtype);
+  const n = a.shape[k],
+    ix = range(n),
+    s = a.shape.slice();
+  s[k] = 1;
+  walk(s, [a.strides, out.strides], [a.offset, 0], (_, [p, q]) => {
+    const get = (j: number) => a.data[p + j * a.strides[k]];
+    const order = ix.slice().sort((i, j) => compare(get(i), get(j)));
+    for (let i = 0; i < n; i++)
+      out.data[q + i * out.strides[k]] = indices ? order[i] : get(order[i]);
+  });
+  return out;
+}
+export const sort = (value: Input, axis: number | null = -1) =>
+  ordered(value, axis, false);
+export const argsort = (value: Input, axis: number | null = -1) =>
+  ordered(value, axis, true);
+export const msort = (value: Input) => sort(value, 0);
+export function searchsorted(
+  value: Input,
+  query: Input,
+  side: "left" | "right" = "left",
+) {
+  const a = asarray(value);
+  if (a.ndim !== 1) throw new RangeError("Expected a sorted vector");
+  if (side !== "left" && side !== "right")
+    throw new RangeError("Unknown insertion side");
+  const { data, offset, size } = a,
+    stride = a.strides[0];
+  return asarray(query).map((x) => {
+    let l = 0,
+      r = size;
+    while (l < r) {
+      const mid = Math.floor((l + r) / 2),
+        d = compare(data[offset + mid * stride], x);
+      if (d < 0 || (side === "right" && d === 0)) l = mid + 1;
+      else r = mid;
+    }
+    return l;
+  }, "int32");
+}
+export function unique(value: Input) {
+  const a = asarray(value);
+  return asarray(Array.from(new Set(a)).sort(compare), a.dtype);
+}
+export function unique_all(value: Input) {
+  const a = asarray(value),
+    values = unique(a),
+    indices = zeros(values.size, "int32"),
+    counts = zeros(values.size, "int32"),
+    inverse_indices = zeros(a.shape, "int32");
+  const map = new Map(Array.from(values, (v, i) => [v, i] as const));
+  for (let i = 0; i < a.size; i++) {
+    const j = map.get(a.item(i))!;
+    if (counts.data[j]++ === 0) indices.data[j] = i;
+    inverse_indices.data[i] = j;
+  }
+  return { values, indices, counts, inverse_indices };
+}
+export function isin(value: Input, test: Input, invert = false) {
+  const set = new Set(asarray(test));
+  set.delete(NaN);
+  return asarray(value).map((x) => set.has(x) !== invert, "bool");
+}
+export function union1d(a: Input, b: Input) {
+  return unique(asarray([...asarray(a), ...asarray(b)], result_type(a, b)));
+}
+export function intersect1d(a: Input, b: Input) {
+  const u = unique(a);
+  return u.index(isin(u, b)).astype(result_type(a, b));
+}
+export function setdiff1d(a: Input, b: Input) {
+  const u = unique(a);
+  return u.index(isin(u, b, true));
+}
+export function setxor1d(a: Input, b: Input) {
+  return union1d(setdiff1d(a, b), setdiff1d(b, a));
+}
+export function bincount(
+  value: Input,
+  weights: Input | null = null,
+  minlength = 0,
+) {
+  const x = asarray(value),
+    w = weights === null ? null : asarray(weights);
+  if (x.ndim !== 1 || (w && (w.ndim !== 1 || w.size !== x.size)))
+    throw new RangeError("Expected matching vectors");
+  let n = dim(minlength);
+  for (const i of x) n = Math.max(n, dim(i) + 1);
+  const out = zeros(n);
+  for (let j = 0; j < x.size; j++) out.data[x.item(j)] += w ? w.item(j) : 1;
+  return out;
+}
+export function digitize(value: Input, bins: Input, right = false) {
+  const a = asarray(bins);
+  if (a.ndim !== 1) throw new RangeError("Expected a bin vector");
+  const down = a.size > 1 && a.item(-1) < a.item(0);
+  for (let i = 1; i < a.size; i++)
+    if (down ? a.item(i) > a.item(i - 1) : a.item(i) < a.item(i - 1))
+      throw new RangeError("Bin edges must be monotonic");
+  const idx = searchsorted(
+    down ? a.slice("::-1") : a,
+    value,
+    right ? "left" : "right",
+  );
+  return down ? idx.map((x) => a.size - x, "int32") : idx;
+}
+export function argsortByKeys(keys: readonly Input[], axis = -1) {
+  if (!keys.length) throw new RangeError("Expected sort keys");
+  const arrays = keys.map((a) => asarray(a)),
+    first = arrays[0],
+    k = axisIndex(integer(axis), first.ndim),
+    s = first.shape.slice(),
+    n = s[k];
+  s[k] = 1;
+  if (
+    arrays.some(
+      (a) =>
+        a.ndim !== first.ndim || a.shape.some((d, i) => d !== first.shape[i]),
+    )
+  )
+    throw new RangeError("Key shape mismatch");
+  const out = zeros(first.shape, "int32");
+  walk(
+    s,
+    [...arrays.map((a) => a.strides), out.strides],
+    [...arrays.map((a) => a.offset), 0],
+    (_, p) => {
+      const ix = range(n).sort((l, r) => {
+        for (let i = arrays.length - 1; i >= 0; i--) {
+          const a = arrays[i],
+            d = compare(
+              a.data[p[i] + l * a.strides[k]],
+              a.data[p[i] + r * a.strides[k]],
+            );
+          if (d) return d;
+        }
+        return 0;
+      });
+      ix.forEach((v, i) => {
+        out.data[p[arrays.length] + i * out.strides[k]] = v;
+      });
+    },
+  );
+  return out;
+}
+export { argsortByKeys as lexsort };

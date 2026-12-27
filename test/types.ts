@@ -1,0 +1,67 @@
+import np, {
+  NDArray,
+  ComplexArray,
+  array,
+  add,
+  load,
+  linalg,
+  random,
+  fft,
+  type Input,
+  type DType,
+  type Shape,
+  type List,
+  type Index,
+  type PCGState,
+} from "../src/index.js";
+function expect<T>(_x: T) {}
+const source = [
+  [1, 2],
+  [3, 4],
+] as const;
+const shape: Shape = [2, 2] as const;
+const dtype: DType = "float32";
+const a = array(source, { dtype });
+const mask = a.gt(1);
+const indices: Index[] = [mask];
+expect<NDArray>(a.index(...indices));
+expect<NDArray>(add(a, [2, 3]));
+expect<List>(a.tolist());
+expect<number>(a.get(-1, 0));
+expect<NDArray>(a.set([0, 1], 5).set(1, 1, true));
+expect<NDArray>(np.arange(4).reshape(shape).T.slice("::-1", np.slice(0, 2)));
+expect<NDArray>(np.asarray(new Float32Array([1, 2])).mul(2));
+expect<NDArray>(a.mean({ axis: [0, 1], keepdims: true }));
+expect<NDArray>(np.var(a, { axis: 0, ddof: 1 }));
+expect<number>(a.sum().item());
+expect<NDArray>(np.where(mask, a, 1));
+expect<NDArray[]>(np.where(mask));
+expect<NDArray>(np.hstack([source, source]));
+expect<NDArray>(linalg.solve(source, [1, 2]));
+expect<[NDArray, NDArray, number, NDArray]>(linalg.lstsq(source, [1, 2]));
+expect<NDArray>(np.linalg.pinv(source));
+expect<NDArray>(np.einsum("ji,jk->ik", a, a));
+expect<ComplexArray>(fft.fftshift(fft.rfft(source)));
+expect<NDArray>(fft.fftshift(a));
+expect<NDArray>(np.abs(np.complex(a, a)));
+expect<NDArray | ComplexArray>(load(np.save(a)));
+expect<Promise<Record<string, NDArray | ComplexArray>>>(
+  np.loadz(np.savez({ a })),
+);
+const rng = random.default_rng(1234n);
+expect<PCGState>(rng.bit_generator.snapshot());
+expect<NDArray>(rng.normal(0, 1, shape));
+expect<Input>(a);
+expect<NDArray>(np.polyfit([0, 1], [2, 3], 1));
+// @ts-expect-error A dtype names a supported storage type.
+np.zeros(2, "string");
+// @ts-expect-error Array inputs use numeric or boolean values.
+array([1, "x"]);
+// @ts-expect-error Reduction axes use integer indices.
+a.mean("rows");
+// @ts-expect-error Real FFT accepts a real input.
+fft.rfft(np.complex([1], [2]));
+// @ts-expect-error Shapes use numeric dimensions.
+np.ones([2, "3"]);
+// @ts-expect-error Shapes are immutable.
+a.shape[0] = 5;

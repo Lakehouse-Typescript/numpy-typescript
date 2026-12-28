@@ -30,6 +30,35 @@ test("deviations preserve adjacent values and repeated decimal slices", () => {
   eq(np.var(x.slice(1)), 2 ** -106);
   eq(np.nanstd([0.1, 0.1, NaN, 0.1]), 0);
 });
+test("covariance preserves small differences and restores each pair's units", () => {
+  const x = [1e16, 1e16 + 2];
+  eq(np.cov(x), 2);
+  eq(np.cov(x, [0, 1]), [[2, 1], [1, 0.5]]);
+  eq(np.corrcoef(x, [0, 1]), [[1, 1], [1, 1]]);
+  eq(np.cov([-1e154, 1e154], null, true, 0), 1e308);
+  const large = [-1e200, 1e200], small = [1e-200, -1e-200];
+  eq(np.cov(large, small), [[Infinity, -2], [-2, 0]]);
+  eq(np.corrcoef(large, small), [[1, -1], [-1, 1]]);
+  eq(np.corrcoef(large, [0, 1]), [[1, 1], [1, 1]]);
+  eq(np.corrcoef([Number.MIN_VALUE, 0]), 1);
+  eq(np.corrcoef([-Number.MAX_VALUE, Number.MAX_VALUE]), 1);
+});
+test("covariance respects views, degrees of freedom and undefined rows", () => {
+  const source = array([[7, 1e16, 0], [8, 1e16 + 2, 1]]);
+  const view = source.slice("::-1", "1:");
+  eq(np.cov(view, null, false, 0), [[1, 0.5], [0.5, 0.25]]);
+  eq(np.corrcoef(view, null, false), [[1, 1], [1, 1]]);
+  eq(source, [[7, 1e16, 0], [8, 1e16 + 2, 1]]);
+  eq(np.cov([0, 1], [1, 0], true, 2), [[Infinity, -Infinity], [-Infinity, Infinity]]);
+  eq(np.corrcoef([2, 2], [0, 1]), [[NaN, NaN], [NaN, 1]]);
+  eq(np.cov([Infinity, 1], [0, 1]), [[NaN, NaN], [NaN, 0.5]]);
+  eq(np.corrcoef([NaN, 1], [0, 1]), [[NaN, NaN], [NaN, 1]]);
+  eq(np.cov([]), NaN);
+  eq(np.corrcoef([1]), NaN);
+  assert.deepEqual(np.corrcoef(zeros([0, 3])).shape, [0, 0]);
+  assert.throws(() => np.cov([1, 2], null, true, 0.5), RangeError);
+  assert.throws(() => np.cov([1], [1, 2]), RangeError);
+});
 test("quantiles interpolate across the full finite range", () => {
   const x = [-1e308, 1e308];
   eq(np.quantile(x, [0, 0.25, 0.5, 0.75, 1]), [-1e308, -5e307, 0, 5e307, 1e308]);

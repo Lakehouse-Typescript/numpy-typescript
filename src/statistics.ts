@@ -9,7 +9,7 @@ import {
   same,
   walk,
 } from "./layout.js";
-import { multiply, divide, sqrt, clip } from "./math.js";
+import { multiply, divide } from "./math.js";
 import { linspace } from "./create.js";
 import { atleast_2d, concatenate } from "./manipulation.js";
 import { searchsorted } from "./order.js";
@@ -46,26 +46,60 @@ export function average(
   if (total.data.includes(0)) throw new RangeError("Weights sum to zero");
   return divide(multiply(a, w).sum(axis, keepdims), total);
 }
-export function cov(x: Input, y: Input | null = null, rowvar = true, ddof = 1) {
+function centeredProducts(x: Input, y: Input | null, rowvar: boolean) {
   function rows(value: Input) {
-    const a = atleast_2d(value).astype("float64", false);
+    const input = asarray(value);
+    const a = atleast_2d(input).astype("float64", false);
     if (a.ndim !== 2) throw new RangeError("Expected a vector or matrix");
-    return !rowvar && asarray(value).ndim === 2 ? a.T : a;
+    return !rowvar && input.ndim === 2 ? a.T : a;
   }
-  const a = y === null ? rows(x) : concatenate([rows(x), rows(y)]);
-  const centered = a.sub(a.mean(1, true));
-  return centered
-    .matmul(centered.T)
-    .div(Math.max(a.shape[1] - integer(ddof, "ddof"), 0))
-    .squeeze();
+  const a = y === null ? rows(x).copy() : concatenate([rows(x), rows(y)]);
+  const [m, n] = a.shape, scales = new Float64Array(m);
+  for (let i = 0; i < m; i++) {
+    const start = i * n, end = start + n;
+    let low = Infinity, high = -Infinity;
+    for (let k = start; k < end; k++) {
+      low = Math.min(low, a.data[k]);
+      high = Math.max(high, a.data[k]);
+    }
+    // Scale by an exact power of two before forming products. Shift same-sign
+    // samples toward zero so their mean retains differences smaller than one ulp.
+    const max = Math.max(-low, high);
+    const scale = max > 0 && Number.isFinite(max)
+      ? 2 ** Math.min(1023, Math.floor(Math.log2(max))) : 1;
+    scales[i] = scale;
+    const origin = (low > 0 ? low : high < 0 ? high : 0) / scale;
+    for (let k = start; k < end; k++) a.data[k] = a.data[k] / scale - origin;
+  }
+  const means = a.mean(1).data;
+  for (let i = 0; i < m; i++)
+    for (let k = i * n; k < (i + 1) * n; k++) a.data[k] -= means[i];
+  return { products: a.matmul(a.T), scales, n };
+}
+export function cov(x: Input, y: Input | null = null, rowvar = true, ddof = 1) {
+  const { products, scales, n } = centeredProducts(x, y, rowvar);
+  const divisor = Math.max(n - integer(ddof, "ddof"), 0), m = scales.length;
+  for (let i = 0; i < m; i++)
+    for (let j = i; j < m; j++) {
+      const value = products.data[i * m + j] / divisor;
+      const lo = Math.min(scales[i], scales[j]), hi = Math.max(scales[i], scales[j]);
+      // Pair opposite exponents first to keep a representable covariance finite.
+      products.data[i * m + j] = products.data[j * m + i] =
+        lo < 1 && hi > 1 ? value * (lo * hi) : value * hi * lo;
+    }
+  return products.squeeze();
 }
 export function corrcoef(x: Input, y: Input | null = null, rowvar = true) {
-  const c = cov(x, y, rowvar);
-  if (!c.ndim) return c.div(c);
-  const sigma = sqrt(
-    c.shape[0] ? range(c.shape[0]).map((i) => c.get(i, i)) : [],
-  );
-  return clip(c.div(sigma).div(sigma.reshape(-1, 1)), -1, 1);
+  const { products } = centeredProducts(x, y, rowvar);
+  const m = products.shape[0], data = products.data;
+  // The units and sample divisor cancel. Keep products in their scaled range.
+  const diagonal = Float64Array.from({ length: m }, (_, i) => data[i * m + i]);
+  for (let i = 0; i < m; i++)
+    for (let j = i; j < m; j++) {
+      const r = data[i * m + j] / Math.sqrt(diagonal[i] * diagonal[j]);
+      data[i * m + j] = data[j * m + i] = Math.max(-1, Math.min(1, r));
+    }
+  return products.squeeze();
 }
 export function histogram_bin_edges(
   value: Input,

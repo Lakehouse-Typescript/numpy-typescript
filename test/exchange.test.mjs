@@ -244,3 +244,74 @@ test("seeded discrete draws match NumPy across the small and large regimes", () 
   const unique = g.choice(4, 3, false, [0, 0.25, 0.5, 0.25]);
   assert.deepEqual(np.sort(unique).tolist(), [1, 2, 3]);
 });
+
+test("exact NPY integer mode round-trips signed and unsigned views, scalars and empty shapes", () => {
+  const exact = { integers: "bigint" };
+  for (const data of [
+    BigInt64Array.of(
+      7n,
+      -(1n << 63n),
+      -9007199254740993n,
+      0n,
+      (1n << 63n) - 1n,
+      9n,
+    ),
+    BigUint64Array.of(
+      7n,
+      0n,
+      9007199254740993n,
+      1n << 63n,
+      (1n << 64n) - 1n,
+      9n,
+    ),
+  ]) {
+    const view = data.subarray(1, 5);
+    const bytes = np.saveNpy(new np.NpyIntegerArray(view, [2, 2]));
+    const padded = new Uint8Array(bytes.length + 3);
+    padded.set(bytes, 3);
+    assert.throws(() => np.load(bytes), /exact/);
+    const result = np.loadNpy(padded.subarray(3), exact);
+    assert.ok(result instanceof np.NpyIntegerArray);
+    assert.deepEqual(result.data, view);
+    assert.deepEqual(result.shape, [2, 2]);
+    assert.equal(
+      result.dtype,
+      data instanceof BigInt64Array ? "int64" : "uint64",
+    );
+    assert.deepEqual(np.save(result), bytes);
+    result.data[0] = 4n;
+    assert.deepEqual(padded.subarray(3), bytes);
+    assert.deepEqual(np.load(np.save(view), exact).shape, [4]);
+    assert.throws(() => np.load(bytes.subarray(0, -1), exact), /payload/);
+  }
+  for (const a of [
+    new np.NpyIntegerArray(BigInt64Array.of(-1n), []),
+    new np.NpyIntegerArray(new BigUint64Array(), [2, 0, 3]),
+  ])
+    assert.deepEqual(np.load(np.save(a), exact), a);
+  assert.deepEqual(np.load(np.save(BigInt64Array.of(17n))).tolist(), [17]);
+  assert.equal(np.load(np.save(np.array([2], "int32")), exact).dtype, "int32");
+  assert.throws(
+    () => new np.NpyIntegerArray(BigInt64Array.of(3n), [2]),
+    /shape/,
+  );
+  assert.throws(() => new np.NpyIntegerArray(new Int32Array(1)), /bigint/);
+  assert.throws(() => np.load(np.save([2]), { integers: "bad" }), /bigint/);
+});
+
+test("exact NPY integers convert big-endian Fortran storage to owned row-major data", () => {
+  for (const ArrayType of [BigInt64Array, BigUint64Array]) {
+    const raw = ArrayType.of(1n, 4n, 2n, 5n, 3n, 6n);
+    const encoded = np.save(new np.NpyIntegerArray(raw, [2, 3]));
+    const header = new TextDecoder()
+      .decode(encoded.subarray(10, 128))
+      .replace("False", "True ")
+      .replace("<", ">");
+    encoded.set(new TextEncoder().encode(header), 10);
+    for (let i = 128; i < encoded.length; i += 8)
+      encoded.subarray(i, i + 8).reverse();
+    const a = np.load(encoded, { integers: "bigint" });
+    assert.deepEqual(a.data, ArrayType.of(1n, 2n, 3n, 4n, 5n, 6n));
+    assert.deepEqual(a.shape, [2, 3]);
+  }
+});

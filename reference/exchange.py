@@ -36,6 +36,17 @@ extra.update({
     'u16': source.astype('>u2'),
 })
 result = {}
+for dtype, values in [
+    ('int64', [-(2**63), -(2**53 + 1), 0, 2**63 - 1]),
+    ('uint64', [0, 2**53 + 1, 2**63, 2**64 - 1]),
+]:
+    matrix = np.array(values, dtype=dtype).reshape(2, 2)
+    actual = np.load(io.BytesIO(base64.b64decode(payload[dtype])), allow_pickle=False)
+    np.testing.assert_array_equal(actual, matrix, strict=True)
+    for order in ['C', 'F']:
+        buf = io.BytesIO()
+        np.save(buf, matrix.astype(matrix.dtype.newbyteorder('>'), order=order))
+        result[dtype + order] = base64.b64encode(buf.getvalue()).decode()
 for name, fn in [('archive', np.savez), ('compressed', np.savez_compressed)]:
     buf = io.BytesIO()
     fn(buf, **extra)

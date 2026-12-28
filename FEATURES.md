@@ -160,6 +160,21 @@ The comparison suite checks seeded samples against NumPy with numerical toleranc
 | `await loadz(bytes, maxBytes)`                  | Named arrays from stored and compressed members. The default total inflated size limit is 256 MiB. |
 | `loadtxt(text, options)`, `savetxt(a, options)` | Numeric rows, custom delimiters, comment markers, and optional headers                             |
 
-NPY reading accepts versions 1–3, either byte order, and C or Fortran layout. The numerical header parser accepts primitive real, boolean, and complex types. Half-precision floats widen to `float64`. Integer widths of 64 bits convert exactly within JavaScript’s safe range and raise `RangeError` beyond it. Complex inputs widen to `complex128`. Writing creates little-endian, row-major NPY v1 data.
+NPY reading accepts versions 1–3, either byte order, and C or Fortran layout. The numerical header parser accepts primitive real, boolean, and complex types. Half-precision floats widen to `float64`. The default 64-bit integer reader checks JavaScript’s safe number range. Use `load(bytes, { integers: "bigint" })` to preserve the full signed and unsigned ranges. Complex inputs widen to `complex128`. Writing creates little-endian, row-major NPY v1 data.
 
 Browser compression uses raw DEFLATE streams. Earlier Node.js 20 runtimes use their built-in zlib codec. Use typed bytes with `fetch`, `Blob`, or Node.js filesystem APIs.
+
+### Exchange exact 64-bit integers
+
+```js
+import np from "numpy-typescript";
+
+const ids = new np.NpyIntegerArray(
+  BigUint64Array.of(1n, 9007199254740993n),
+  [1, 2],
+);
+const restored = np.load(np.save(ids), { integers: "bigint" });
+if (restored instanceof np.NpyIntegerArray) console.log(restored.data[1]); // 9007199254740993n
+```
+
+Pass a `BigInt64Array` or `BigUint64Array` directly to `save` for a vector. For matrices and scalars, `NpyIntegerArray` pairs row-major bigint storage with a shape. The exact mode applies to NPY `int64` and `uint64` values. Other numerical types keep their usual array representation.

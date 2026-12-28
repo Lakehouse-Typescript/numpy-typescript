@@ -3,6 +3,9 @@ import { ComplexArray, type ComplexInput } from "./complex.js";
 import {
   type DType,
   type DTypeLike,
+  type Shape,
+  cStrides,
+  walk,
   dim,
   dims,
   product,
@@ -21,6 +24,12 @@ const codes = {
   uint8: "|u1",
   bool: "|b1",
 } as const;
+const writeCodes = {
+  ...codes,
+  int64: "<i8",
+  uint64: "<u8",
+  complex128: "<c16",
+};
 const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 function bytes(input: Bytes) {
   return input instanceof Uint8Array
@@ -31,10 +40,42 @@ function swap(data: Uint8Array, width: number) {
   for (let i = 0; i < data.length; i += width)
     data.subarray(i, i + width).reverse();
 }
-export function save(value: ComplexInput): Uint8Array {
-  const a = value instanceof ComplexArray ? value : asarray(value);
-  const shape = "(" + a.shape.join(", ") + (a.ndim === 1 ? "," : "") + ")";
-  const descr = a instanceof ComplexArray ? "<c16" : codes[a.dtype];
+/** Exact 64-bit integer storage in row-major order for NPY interchange. */
+export class NpyIntegerArray {
+  readonly shape: readonly number[];
+  readonly dtype: "int64" | "uint64";
+  get nbytes() {
+    return this.data.byteLength;
+  }
+  constructor(
+    readonly data: BigInt64Array | BigUint64Array,
+    shape: Shape = [data.length],
+  ) {
+    if (!(data instanceof BigInt64Array || data instanceof BigUint64Array))
+      throw new TypeError("Expected a signed or unsigned bigint typed array");
+    this.shape = Object.freeze(dims(shape));
+    if (product(this.shape) !== data.length)
+      throw new RangeError("Integer storage length must match shape");
+    this.dtype = data instanceof BigInt64Array ? "int64" : "uint64";
+  }
+}
+export interface NpyLoadOptions {
+  /** Keep i8/u8 values as bigint typed arrays, including values outside the safe number range. */
+  integers?: "number" | "bigint";
+}
+
+export function save(
+  value: ComplexInput | NpyIntegerArray | BigInt64Array | BigUint64Array,
+): Uint8Array {
+  const a =
+    value instanceof ComplexArray || value instanceof NpyIntegerArray
+      ? value
+      : value instanceof BigInt64Array || value instanceof BigUint64Array
+        ? new NpyIntegerArray(value)
+        : asarray(value);
+  const shape =
+    "(" + a.shape.join(", ") + (a.shape.length === 1 ? "," : "") + ")";
+  const descr = writeCodes[a.dtype];
   const metadata =
     "{'descr': '" +
     descr +
@@ -55,14 +96,18 @@ export function save(value: ComplexInput): Uint8Array {
       view.setFloat64(i * 16 + 8, a.imag.item(i), true);
     }
   } else {
-    const storage = a.isContiguous
-      ? a.data.subarray(a.offset, a.offset + a.size)
-      : a.toTypedArray();
+    const storage =
+      a instanceof NpyIntegerArray
+        ? a.data
+        : a.isContiguous
+          ? a.data.subarray(a.offset, a.offset + a.size)
+          : a.toTypedArray();
     out.set(
       new Uint8Array(storage.buffer, storage.byteOffset, storage.byteLength),
       offset,
     );
-    if (!littleEndian && a.itemsize > 1) swap(out.subarray(offset), a.itemsize);
+    if (!littleEndian && storage.BYTES_PER_ELEMENT > 1)
+      swap(out.subarray(offset), storage.BYTES_PER_ELEMENT);
   }
   return out;
 }
@@ -141,7 +186,20 @@ function half(word: number) {
         : (1 + m / 1024) * 2 ** (e - 15))
   );
 }
-export function load(input: Bytes): NDArray | ComplexArray {
+export function load(
+  input: Bytes,
+  options?: { integers?: "number" },
+): NDArray | ComplexArray;
+export function load(
+  input: Bytes,
+  options: NpyLoadOptions,
+): NDArray | ComplexArray | NpyIntegerArray;
+export function load(
+  input: Bytes,
+  { integers = "number" }: NpyLoadOptions = {},
+): NDArray | ComplexArray | NpyIntegerArray {
+  if (integers !== "number" && integers !== "bigint")
+    throw new TypeError("Expected number or bigint for NPY integers");
   const b = bytes(input),
     { shape, fortran, kind, little, offset } = header(b),
     n = product(shape);
@@ -155,6 +213,23 @@ export function load(input: Bytes): NDArray | ComplexArray {
     throw new RangeError("NPY payload length does not match shape");
   const payload = b.subarray(offset),
     v = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+  if (integers === "bigint" && (kind === "i8" || kind === "u8")) {
+    const data = kind === "i8" ? new BigInt64Array(n) : new BigUint64Array(n);
+    if (fortran && shape.length > 1 && n) {
+      const strides = cStrides(shape.slice().reverse()).reverse();
+      walk(shape, [strides], [0], (i, [source]) => {
+        data[i] =
+          kind === "i8"
+            ? v.getBigInt64(source * 8, little)
+            : v.getBigUint64(source * 8, little);
+      });
+    } else {
+      const dst = new Uint8Array(data.buffer);
+      dst.set(payload);
+      if (little !== littleEndian) swap(dst, 8);
+    }
+    return new NpyIntegerArray(data, shape);
+  }
   const layout = (a: NDArray) =>
     fortran && shape.length > 1
       ? a.reshape(shape.slice().reverse()).T

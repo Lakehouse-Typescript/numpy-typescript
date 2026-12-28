@@ -65,3 +65,13 @@ fft.rfft(np.complex([1], [2]));
 np.ones([2, "3"]);
 // @ts-expect-error Shapes are immutable.
 a.shape[0] = 5;
+const ids = new np.NpyIntegerArray(BigUint64Array.of(1n, 1n << 63n), [1, 2]);
+const decoded = np.loadNpy(np.saveNpy(ids), { integers: "bigint" });
+if (decoded instanceof np.NpyIntegerArray) {
+  expect<bigint>(decoded.data[0]);
+  expect<"int64" | "uint64">(decoded.dtype);
+  expect<Uint8Array>(np.save(decoded));
+}
+expect<Uint8Array>(np.save(BigInt64Array.of(-1n)));
+// @ts-expect-error Integer interchange uses bigint storage.
+new np.NpyIntegerArray(new Int32Array());

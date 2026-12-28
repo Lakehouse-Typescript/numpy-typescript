@@ -6,7 +6,7 @@
     "type": "git",
     "url": "git+https://github.com/Lakehouse-Typescript/numpy-typescript.git"
   },
-  "homepage": "https://github.com/Lakehouse-Typescript/numpy-typescript",
+  "homepage": "https://github.com/Lakehouse-Typescript/numpy-typescript#readme",
   "bugs": {
     "url": "https://github.com/Lakehouse-Typescript/numpy-typescript/issues"
   },
@@ -43,7 +43,8 @@
     "LICENSE",
     "NOTICE",
     "README.md",
-    "FEATURES.md"
+    "FEATURES.md",
+    "GUIDE.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

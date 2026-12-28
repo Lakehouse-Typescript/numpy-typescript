@@ -2,7 +2,7 @@
 
 Slice typed arrays, broadcast operations across a matrix and fit a least-squares model in Node.js or a browser. Exchange arrays and Fourier spectra with Python using NumPy files.
 
-Node.js 20+ · [Features](FEATURES.md) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
+Node.js 20+ · [Quick start](#quick-start) · [Features](https://github.com/Lakehouse-Typescript/numpy-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/numpy-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
 
 ## Quick start
 

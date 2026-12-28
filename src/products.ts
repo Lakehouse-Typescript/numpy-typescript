@@ -21,8 +21,10 @@ export function matmul(left: Input, right: Input): NDArray {
     k = a.shape.at(-1)!;
   if (k !== b.shape.at(-2)) throw new RangeError("Inner dimensions differ");
   const batch = broadcast_shapes(a.shape.slice(0, -2), b.shape.slice(0, -2));
-  a = broadcast_to(a, [...batch, m, k]);
-  b = broadcast_to(b, [...batch, k, n]);
+  if (batch.length) {
+    a = broadcast_to(a, [...batch, m, k]);
+    b = broadcast_to(b, [...batch, k, n]);
+  }
   const dtype = result_type(a, b),
     out = zeros([...batch, ...(av ? [] : [m]), ...(bv ? [] : [n])], dtype);
   const [ar, ac] = a.strides.slice(-2),
@@ -34,21 +36,71 @@ export function matmul(left: Input, right: Input): NDArray {
     z = out.data;
   if (!out.size || !k) return out;
   walk(batch, [a.strides, b.strides], [a.offset, b.offset], (p, [l, r]) => {
-    for (let i = 0; i < m; i++) {
+    const rows = !isInt && !isBool && n >= 4 ? 2 : 1;
+    for (let i = 0; i < m; i += rows) {
       const ip = l + i * ar,
         op = (p * m + i) * n;
-      if (bc === 1 && dtype === "float64" && n >= 8) {
+      let j = 0;
+      // A pair of rows shares four reads from B. Each dot product keeps its
+      // original summation order and rounds only when stored in the result.
+      if (rows === 2 && i + 1 < m) {
+        for (; j + 3 < n; j += 4) {
+          let s0 = 0,
+            s1 = 0,
+            s2 = 0,
+            s3 = 0;
+          let t0 = 0,
+            t1 = 0,
+            t2 = 0,
+            t3 = 0;
+          for (
+            let h = 0, u = ip, w = r + j * bc;
+            h < k;
+            h++, u += ac, w += br
+          ) {
+            const a0 = x[u],
+              a1 = x[u + ar];
+            const b0 = y[w],
+              b1 = y[w + bc],
+              b2 = y[w + 2 * bc],
+              b3 = y[w + 3 * bc];
+            s0 += a0 * b0;
+            s1 += a0 * b1;
+            s2 += a0 * b2;
+            s3 += a0 * b3;
+            t0 += a1 * b0;
+            t1 += a1 * b1;
+            t2 += a1 * b2;
+            t3 += a1 * b3;
+          }
+          z[op + j] = s0;
+          z[op + j + 1] = s1;
+          z[op + j + 2] = s2;
+          z[op + j + 3] = s3;
+          z[op + n + j] = t0;
+          z[op + n + j + 1] = t1;
+          z[op + n + j + 2] = t2;
+          z[op + n + j + 3] = t3;
+        }
+      } else if (bc === 1 && dtype === "float64" && n >= 8) {
+        // A single row can stream through a wide right operand in row order.
         for (let h = 0; h < k; h++) {
           const v = x[ip + h * ac],
             q = r + h * br;
-          for (let j = 0; j < n; j++) z[op + j] += v * y[q + j];
+          for (let col = 0; col < n; col++) z[op + col] += v * y[q + col];
         }
-      } else
-        for (let j = 0; j < n; j++) {
+        continue;
+      }
+      for (let row = 0; row < rows && i + row < m; row++)
+        for (let col = j; col < n; col++) {
           let v = 0;
-          for (let h = 0, u = ip, w = r + j * bc; h < k; h++, u += ac, w += br)
+          for (
+            let h = 0, u = ip + row * ar, w = r + col * bc;
+            h < k;
+            h++, u += ac, w += br
+          )
             v += isInt ? Math.imul(x[u], y[w]) : x[u] * y[w];
-          z[op + j] = isBool ? Number(v !== 0) : v;
+          z[op + row * n + col] = isBool ? Number(v !== 0) : v;
         }
     }
   });
@@ -193,6 +245,28 @@ export function einsum(expression: string, ...operands: Input[]) {
     return t;
   });
   const out = zeros(shape.slice(0, output.length), result_type(...arrays));
+  if (
+    arrays.length === 2 &&
+    shape.length === output.length + 1 &&
+    (out.dtype === "float64" || out.dtype === "float32")
+  ) {
+    if (!product(shape)) return out;
+    const [a, b] = arrays,
+      k = shape[output.length],
+      [da, db] = strides.map((s) => s[output.length]),
+      single = out.dtype === "float32";
+    // Walk only the output axes. The last stride in each operand already
+    // accounts for diagonals, broadcasts and reversed contraction axes.
+    walk(out.shape, strides, [a.offset, b.offset], (i, [u, v]) => {
+      let sum = 0;
+      for (let h = 0; h < k; h++, u += da, v += db) {
+        sum += a.data[u] * b.data[v];
+        if (single) sum = Math.fround(sum);
+      }
+      out.data[i] = sum;
+    });
+    return out;
+  }
   const dst = [...out.strides, ...shape.slice(output.length).map(() => 0)];
   const integral = out.dtype.includes("int");
   walk(

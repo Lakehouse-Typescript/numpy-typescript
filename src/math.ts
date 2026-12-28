@@ -91,13 +91,28 @@ function binary(fn: (x: number, y: number) => Scalar, mode: Mode = "common") {
         : mode === "power" && isInt
           ? integerPower
           : fn;
-    const narrowLeft = dt === "float32" && typeof left === "number",
-      narrowRight = dt === "float32" && typeof right === "number";
-    const op = (x: number, y: number) =>
-      cast(
-        f(narrowLeft ? Math.fround(x) : x, narrowRight ? Math.fround(y) : y),
-        dtype,
-      );
+    // A number input owns its scalar buffer. Round it once before broadcasting.
+    if (dt === "float32") {
+      if (typeof left === "number") a.data[0] = Math.fround(left);
+      if (typeof right === "number") b.data[0] = Math.fround(right);
+    }
+    const op =
+      dtype === "bool" ? (x: number, y: number) => cast(f(x, y), "bool") : f;
+    const x = a.data,
+      y = b.data,
+      z = out.data;
+    function row(
+      start: number,
+      width: number,
+      p: number,
+      q: number,
+      dp: number,
+      dq: number,
+    ) {
+      const end = start + width;
+      for (let i = start; i < end; i++, p += dp, q += dq)
+        z[i] = Number(op(x[p], y[q]));
+    }
     if (
       a.isContiguous &&
       b.isContiguous &&
@@ -106,8 +121,7 @@ function binary(fn: (x: number, y: number) => Scalar, mode: Mode = "common") {
     ) {
       const da = a.size === 1 ? 0 : 1,
         db = b.size === 1 ? 0 : 1;
-      for (let i = 0; i < out.size; i++)
-        out.data[i] = op(a.data[a.offset + i * da], b.data[b.offset + i * db]);
+      row(0, out.size, a.offset, b.offset, da, db);
     } else {
       const u = broadcast_to(a, shape),
         v = broadcast_to(b, shape);
@@ -120,10 +134,7 @@ function binary(fn: (x: number, y: number) => Scalar, mode: Mode = "common") {
           shape.slice(0, -1),
           [u.strides, v.strides],
           [u.offset, v.offset],
-          (i, [p, q]) => {
-            for (let j = 0; j < width; j++, p += du, q += dv)
-              out.data[i * width + j] = op(u.data[p], v.data[q]);
-          },
+          (i, [p, q]) => row(i * width, width, p, q, du, dv),
         );
     }
     return out;

@@ -55,6 +55,10 @@ function reductionPlan(a: NDArray, axes: readonly number[], keep: boolean) {
   const shape = keep ? s : s.filter((_, k) => !reduced[k]);
   return { shape, strides, length: product(axes.map((k) => a.shape[k])) };
 }
+// Neumaier compensation keeps small terms when a large partial sum cancels.
+function roundoff(s: number, x: number, t: number) {
+  return Math.abs(s) >= Math.abs(x) ? s - t + x : x - t + s;
+}
 function reduce(
   value: Input,
   kind: Kind,
@@ -85,12 +89,10 @@ function reduce(
   const dispersion = kind === "var" || kind === "std";
   const sumLike = kind === "sum" || kind === "mean" || dispersion;
   const correction = sumLike ? new Float64Array(n) : null;
-  // Neumaier compensation keeps small terms when a large partial sum cancels.
   function accumulate(j: number, x: number) {
     const s = values[j],
       t = s + x;
-    if (Number.isFinite(t))
-      correction![j] += Math.abs(s) >= Math.abs(x) ? s - t + x : x - t + s;
+    if (Number.isFinite(t)) correction![j] += roundoff(s, x, t);
     values[j] = t;
   }
   function each(fn: (x: number, j: number, i: number, ix: number) => void) {
@@ -114,29 +116,63 @@ function reduce(
       fn(a.data[p], j, i, idx[axes[0]] ?? 0),
     );
   }
-  each((x, j, i, ix) => {
-    if (skip && Number.isNaN(x)) return;
-    const count = counts[j]++;
-    if (sumLike) {
-      if (kind !== "sum") out.data[j] = Math.max(out.data[j], Math.abs(x));
-      accumulate(j, x);
-      return;
-    }
-    if (extreme) {
-      if (
-        !count ||
-        (!Number.isNaN(values[j]) &&
-          (Number.isNaN(x) || (low ? x < values[j] : x > values[j])))
-      ) {
-        values[j] = x;
-        if (argOp) out.data[j] = axis === null ? i : ix;
+  // Keep the partial sum and correction local while reducing a strided line.
+  // Short contiguous lines are cheaper to stream through the existing flat loop.
+  if (
+    sumLike && a.size && axes.length === 1 &&
+    (!a.isContiguous || (n > 1 && length >= 8))
+  ) {
+    const lines = a.shape.slice(),
+      step = a.strides[axes[0]],
+      data = a.data,
+      trackMax = kind !== "sum";
+    lines[axes[0]] = 1;
+    walk(lines, [a.strides], [a.offset], (j, [p]) => {
+      let sum = 0,
+        error = 0,
+        max = 0,
+        count = length;
+      for (let k = 0; k < length; k++, p += step) {
+        const x = data[p];
+        if (skip && Number.isNaN(x)) {
+          count--;
+          continue;
+        }
+        const t = sum + x;
+        if (Number.isFinite(t)) error += roundoff(sum, x, t);
+        sum = t;
+        if (trackMax) max = Math.max(max, Math.abs(x));
       }
-    } else if (kind === "prod") values[j] *= x;
-    else if (kind === "count") values[j] += Number(x !== 0);
-    else if (kind === "all") {
-      if (x === 0) values[j] = 0;
-    } else if (x !== 0) values[j] = 1;
-  });
+      counts[j] = count;
+      values[j] = sum;
+      correction![j] = error;
+      out.data[j] = max;
+    });
+  } else {
+    each((x, j, i, ix) => {
+      if (skip && Number.isNaN(x)) return;
+      const count = counts[j]++;
+      if (sumLike) {
+        if (kind !== "sum") out.data[j] = Math.max(out.data[j], Math.abs(x));
+        accumulate(j, x);
+        return;
+      }
+      if (extreme) {
+        if (
+          !count ||
+          (!Number.isNaN(values[j]) &&
+            (Number.isNaN(x) || (low ? x < values[j] : x > values[j])))
+        ) {
+          values[j] = x;
+          if (argOp) out.data[j] = axis === null ? i : ix;
+        }
+      } else if (kind === "prod") values[j] *= x;
+      else if (kind === "count") values[j] += Number(x !== 0);
+      else if (kind === "all") {
+        if (x === 0) values[j] = 0;
+      } else if (x !== 0) values[j] = 1;
+    });
+  }
   if (argOp) {
     if (skip && counts.includes(0)) throw new RangeError("All-NaN slice");
     return out;

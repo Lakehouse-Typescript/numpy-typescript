@@ -37,6 +37,12 @@ export {
   broadcast_shapes,
 } from "./layout.js";
 export * from "./create.js";
+export {
+  fromView,
+  packView,
+  type ArrayView,
+  type PackedView,
+} from "./views.js";
 export * from "./math.js";
 export * from "./products.js";
 export * from "./order.js";

@@ -3,7 +3,7 @@ import {
   asarray,
   broadcast_to,
   zeros,
-  cast,
+  scalarCast,
   type Input,
 } from "./array.js";
 import {
@@ -11,6 +11,7 @@ import {
   dims,
   integer,
   indexAt,
+  iinfo,
   axisIndex,
   range,
   product,
@@ -278,11 +279,20 @@ export function take_along_axis(
 }
 export function put(a: NDArray, indices: Input, values: Input) {
   a.assertWritable();
-  const src = Array.from(asarray(values)),
-    idx = Array.from(asarray(indices), (v) => indexAt(v, a.size));
+  // Both operands can alias the destination. Resolve values and addresses
+  // before writing so a later invalid element leaves every view intact.
+  const limits = a.dtype.includes("int") ? iinfo(a.dtype) : undefined;
+  const src = Array.from(asarray(values), (v) =>
+      scalarCast(v, a.dtype, limits),
+    ),
+    idx = Array.from(asarray(indices), (v) => {
+      const i = indexAt(v, a.size);
+      return a.isContiguous
+        ? a.offset + i
+        : position(unravel(i, a.shape), a.strides, a.offset);
+    });
   if (!src.length) return;
-  for (let i = 0; i < idx.length; i++)
-    a.set(unravel(idx[i], a.shape), src[i % src.length]);
+  for (let i = 0; i < idx.length; i++) a.data[idx[i]] = src[i % src.length];
 }
 export function flatnonzero(value: Input) {
   const a = asarray(value),
@@ -349,16 +359,13 @@ export function ravel_multi_index(indices: readonly Input[], shape: Shape) {
   return out;
 }
 export function place(a: NDArray, mask: Input, values: Input) {
-  if (asarray(mask).size !== a.size) throw new RangeError("Mask size mismatch");
-  const src = Array.from(asarray(values));
-  const idx = flatnonzero(mask);
-  if (!src.length && idx.size)
+  const condition = asarray(mask);
+  if (condition.size !== a.size) throw new RangeError("Mask size mismatch");
+  const src = asarray(values);
+  const idx = flatnonzero(condition);
+  if (!src.size && idx.size)
     throw new RangeError("Expected at least one value");
-  put(
-    a,
-    idx,
-    src.map((v) => cast(v, a.dtype)),
-  );
+  put(a, idx, src);
 }
 export function* ndindex(shape: Shape, ...rest: number[]) {
   const s = dims(typeof shape === "number" ? [shape, ...rest] : shape),

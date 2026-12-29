@@ -75,3 +75,20 @@ if (decoded instanceof np.NpyIntegerArray) {
 expect<Uint8Array>(np.save(BigInt64Array.of(-1n)));
 // @ts-expect-error Integer interchange uses bigint storage.
 new np.NpyIntegerArray(new Int32Array());
+
+const featureView = {
+  data: new Float32Array(8),
+  shape: [2, 2],
+  strides: [4, 1],
+  offset: 1,
+} as const;
+expect<np.ArrayView>(featureView);
+expect<NDArray>(np.fromView(featureView, { copy: true }));
+const packet = np.packView(np.fromView(featureView).T);
+expect<np.PackedView>(packet);
+expect<ArrayBuffer>(packet.data.buffer);
+expect<NDArray>(np.fromView(packet));
+// @ts-expect-error Use a numeric typed buffer.
+np.fromView({ shape: [1], data: [1] });
+// @ts-expect-error A buffer descriptor always carries its shape.
+np.fromView({ data: new Float32Array(8) });

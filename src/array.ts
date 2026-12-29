@@ -181,6 +181,19 @@ export class NDArray implements Iterable<number> {
       out.set(this.data.subarray(this.offset, this.offset + this.size));
       return out;
     }
+    // Copy sliced feature matrices directly, including negative and zero strides.
+    if (this.ndim <= 2) {
+      const { shape, strides, data, offset, ndim } = this;
+      const rows = ndim === 2 ? shape[0] : 1;
+      const cols = shape[ndim - 1],
+        step = strides[ndim - 1];
+      let k = 0;
+      for (let i = 0; i < rows; i++) {
+        let p = offset + i * strides[0];
+        for (let j = 0; j < cols; j++, p += step) out[k++] = data[p];
+      }
+      return out;
+    }
     walk(this.shape, [this.strides], [this.offset], (i, [p]) => {
       out[i] = this.data[p];
     });
@@ -416,7 +429,7 @@ function reshapeStrides(a: NDArray, s: number[]): number[] | undefined {
 export function cast(v: Scalar, dt: DType) {
   return dt === "bool" ? Number(v !== 0 && v !== false) : Number(v);
 }
-function scalarCast(
+export function scalarCast(
   v: Scalar,
   dt: DType,
   limits = dt.includes("int") ? iinfo(dt) : undefined,
@@ -510,7 +523,11 @@ export function copyto(dst: NDArray, src: Input) {
     dst.fill(src);
     return;
   }
-  let a = asarray(src);
+  // Check every element of a plain list before the first destination write.
+  let a = asarray(
+    src,
+    Array.isArray(src) && dst.dtype.includes("int") ? dst.dtype : undefined,
+  );
   while (a.ndim > dst.ndim && a.shape[0] === 1) a = a.squeeze(0);
   if (a.data.buffer === dst.data.buffer) a = a.copy();
   if (!a.ndim) {

@@ -33,6 +33,24 @@ Use `zeros`, `ones`, `empty`, `full` and their `_like` forms for initialized sto
 
 Use `eye`, `identity`, `diag`, `diagflat`, `diagonal`, `tri`, `tril`, `triu`, and `trace` for matrix structure. `meshgrid([x, y], { indexing: "ij", sparse: true })` builds coordinate grids. `indices`, `fromfunction`, `fromiter`, and `frombuffer` support generated and packed data. `frombuffer(buffer, dtype, count, offset)` uses a byte offset and native byte order.
 
+### Share and transfer feature matrices
+
+`np.fromView({ data, shape, strides?, offset?, dtype?, writable? })` borrows a numeric typed array. Pass a tensor, a frame's typed matrix, or a plain descriptor. The typed array determines the dtype. Set `dtype: "bool"` for boolean bytes. Strides and the offset count elements from the start of `data`, including when `data` is a subarray. The default layout is row-major.
+
+```ts
+const features = np.fromView({
+  data: Float32Array.of(10, 20, 99, 30, 40, 99),
+  shape: [2, 2],
+  strides: [3, 1],
+});
+const packet = np.packView(features.T);
+const received = structuredClone(packet, { transfer: [packet.data.buffer] });
+np.fromView(received).tolist(); // [[10, 30], [20, 40]]
+features.get(0, 1); // 20
+```
+
+Use `writable: false` to read shared data through a read-only view. For independent edits use `np.fromView(source, { copy: true })`. For worker messages use `np.packView(source)` to copy just the logical elements into a fresh contiguous buffer with `shape` and `dtype`. Transposed, reversed and broadcast views keep their logical order. Each helper reads the supplied `data` property once, so a tensor that returns a snapshot shares only that snapshot.
+
 ## Selecting and writing values
 
 ```ts
@@ -48,6 +66,8 @@ a.slice(":", 0).assign([10, 20, 30]);
 Pass one selector per axis. Integers select and drop an axis. Negative indices count from the end. `":"` retains an axis. Strings such as `"1:8:2"` and `np.slice(1, 8, 2)` use an exclusive stop. `np.slice(3)` selects the first three positions. Use `"..."` or `np.ellipsis` to fill the remaining axes. Use `null` or `np.newaxis` for a length-one dimension.
 
 `index` also accepts integer arrays and boolean masks. Integer indices broadcast together. Use `a.index(...np.ix_([0, 2], [1, 3]))` for a Cartesian selection. A boolean mask selects entries or matching leading blocks. Advanced selections copy values. `setAt([selectors], value)` updates the source in logical order. The last write to a repeated index wins. Assignments stage overlapping source values before writing.
+
+Integer destinations check all values in a JavaScript list before assignment. `put` and `place` also check typed sources before updating shared storage. To use fixed-width wraparound, convert the source explicitly with `.astype(destination.dtype)` first. When `where` selects an integer dtype, both scalar choices must fit that dtype.
 
 | Task                | Functions                                                                                        |
 | ------------------- | ------------------------------------------------------------------------------------------------ |

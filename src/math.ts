@@ -352,11 +352,12 @@ export function where(condition: Input, x?: Input, y?: Input) {
   if (x === undefined && y === undefined) return nonzero(condition);
   if (x === undefined || y === undefined)
     throw new TypeError("Expected both choices");
+  const dtype = result_type(x, y);
   const a = asarray(condition),
-    b = asarray(x),
-    c = asarray(y),
+    b = asarray(x, typeof x === "number" ? dtype : undefined),
+    c = asarray(y, typeof y === "number" ? dtype : undefined),
     s = broadcast_shapes(a.shape, b.shape, c.shape),
-    out = zeros(s, result_type(x, y));
+    out = zeros(s, dtype);
   const views = [a, b, c].map((v) => broadcast_to(v, s));
   walk(
     s,

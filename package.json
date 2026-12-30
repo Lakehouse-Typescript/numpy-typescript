@@ -57,9 +57,13 @@
     "bench": "npm run build && node scripts/bench.mjs",
     "coverage": "npm run build && node --experimental-test-coverage --test-coverage-include='dist/*.js' --test test/*.test.mjs",
     "format": "prettier --write src test examples reference/*.mjs scripts package.json tsconfig*.json README.md FEATURES.md",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "lint": "node scripts/lint.mjs",
+    "lint:folders": "node scripts/lint.mjs --folders",
+    "lint:code": "oxlint . --disable-nested-config --format unix"
   },
   "devDependencies": {
+    "oxlint": ">=1.95.0",
     "prettier": ">=3",
     "typescript": ">=5.7"
   }

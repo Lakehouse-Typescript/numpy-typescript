@@ -84,7 +84,14 @@ const featureView = {
 } as const;
 expect<np.ArrayView>(featureView);
 expect<NDArray>(np.fromView(featureView, { copy: true }));
-const packet = np.packView(np.fromView(featureView).T);
+const shared = np.toView(np.fromView(featureView).T);
+expect<Required<np.ArrayView>>(shared);
+expect<readonly number[]>(shared.strides);
+expect<number>(shared.offset);
+expect<NDArray>(np.fromView(shared));
+// @ts-expect-error The shared descriptor carries data and layout only.
+shared.get(0, 1);
+const packet = np.packView(shared);
 expect<np.PackedView>(packet);
 expect<ArrayBuffer>(packet.data.buffer);
 expect<NDArray>(np.fromView(packet));

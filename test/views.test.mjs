@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import np, { fromView, packView } from "numpy-typescript";
+import np, { fromView, packView, toView } from "numpy-typescript";
 
 test("descriptors borrow a typed subarray in element coordinates or copy its logical values", () => {
   const storage = new Float32Array([11, 12, 0, 1, 2, 3, 4, 5, 13]);
@@ -31,6 +31,72 @@ test("descriptors borrow a typed subarray in element coordinates or copy its log
     np.fromView(borrowed, { copy: true }).tolist(),
     borrowed.tolist(),
   );
+});
+
+test("a shared descriptor carries the exact subarray and reversed transpose layout", () => {
+  const storage = Float32Array.of(99, 10, 20, 0, 30, 40, 0, 88);
+  const data = storage.subarray(1, 7);
+  const view = fromView({ data, shape: [2, 2], strides: [3, 1] }).T.slice(
+    "::-1",
+    ":",
+  );
+  const shared = toView(view);
+  assert.equal(Object.getPrototypeOf(shared), Object.prototype);
+  assert.equal(shared.data, data);
+  assert.equal(shared.shape, view.shape);
+  assert.equal(shared.strides, view.strides);
+  assert.deepEqual(shared, {
+    data,
+    shape: [2, 2],
+    strides: [-1, 3],
+    offset: 1,
+    dtype: "float32",
+    writable: true,
+  });
+  const restored = fromView(shared);
+  assert.deepEqual(restored.tolist(), [
+    [20, 40],
+    [10, 30],
+  ]);
+  restored.set(0, 1, 42);
+  assert.equal(storage[5], 42);
+  assert.equal(view.get(0, 1), 42);
+  view.set(1, 0, 9);
+  assert.equal(restored.get(1, 0), 9);
+});
+
+test("shared views normalize defaults once and preserve broadcast write protection", () => {
+  const data = Uint8Array.of(0, 1);
+  let reads = 0;
+  const shared = np.toView({
+    get data() {
+      reads++;
+      return data;
+    },
+    shape: [2],
+    dtype: "bool",
+  });
+  assert.equal(reads, 1);
+  assert.deepEqual(shared, {
+    data,
+    shape: [2],
+    strides: [1],
+    offset: 0,
+    dtype: "bool",
+    writable: true,
+  });
+  const repeated = toView(np.broadcast_to(fromView(shared), [3, 2]));
+  assert.equal(repeated.data, data);
+  assert.deepEqual(repeated.strides, [0, 1]);
+  assert.equal(repeated.writable, false);
+  assert.equal(repeated.dtype, "bool");
+  assert.throws(() => fromView(repeated).set(2, 1, false), /read-only/);
+  data[0] = 1;
+  assert.deepEqual(fromView(repeated).tolist(), [
+    [true, true],
+    [true, true],
+    [true, true],
+  ]);
 });
 
 test("transfer packs only visible features with an independent buffer", () => {
@@ -104,7 +170,10 @@ test("all storage types, singleton and empty axes, reverse, and higher rank view
       np.broadcast_to(a.slice(0, 0), [4]),
     ];
     for (const view of examples) {
-      const packet = packView(view);
+      const shared = toView(view);
+      assert.equal(shared.data, data);
+      assert.deepEqual(fromView(shared).tolist(), view.tolist());
+      const packet = packView(shared);
       assert.equal(packet.data.constructor, Type);
       assert.deepEqual(Array.from(packet.data), [...view]);
       assert.deepEqual(fromView(packet).tolist(), view.tolist());
@@ -140,6 +209,7 @@ test("invalid metadata is rejected before accessing out-of-range storage", () =>
   ]) {
     assert.throws(() => fromView({ ...base, ...bad }));
     assert.throws(() => packView({ ...base, ...bad }));
+    assert.throws(() => toView({ ...base, ...bad }));
   }
   assert.throws(() => fromView(base, { copy: "false" }), /copy/);
   assert.equal(fromView({ ...base, shape: [0], offset: 6 }).size, 0);

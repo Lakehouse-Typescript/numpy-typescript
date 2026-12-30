@@ -36,6 +36,12 @@ export function fromView(
   return copy ? view.copy() : view;
 }
 
+/** Share storage and layout with a consumer that reads a plain strided buffer. */
+export function toView(input: ArrayView): Required<ArrayView> {
+  const { data, shape, strides, offset, dtype, writable } = fromView(input);
+  return { data, shape, strides, offset, dtype, writable };
+}
+
 /** Copy only the logical elements into a buffer ready for worker transfer. */
 export function packView(input: ArrayView): PackedView {
   const view = fromView(input);

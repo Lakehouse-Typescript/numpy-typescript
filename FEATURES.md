@@ -43,11 +43,16 @@ const features = np.fromView({
   shape: [2, 2],
   strides: [3, 1],
 });
-const packet = np.packView(features.T);
+const shared = np.toView(features.T);
+shared.strides; // [1, 3]
+shared.data === features.data; // true
+const packet = np.packView(shared);
 const received = structuredClone(packet, { transfer: [packet.data.buffer] });
 np.fromView(received).tolist(); // [[10, 30], [20, 40]]
 features.get(0, 1); // 20
 ```
+
+Use `np.toView(source)` to pass a plain descriptor to a library that reads strided buffers. It shares the original typed array and supplies `shape`, `strides`, `offset`, `dtype` and `writable`. A consumer can read element `[i, j]` at `offset + i * strides[0] + j * strides[1]`. The descriptor keeps the full storage alive, including values outside a slice. Consumers writing to `data` directly should honor `writable`.
 
 Use `writable: false` to read shared data through a read-only view. For independent edits use `np.fromView(source, { copy: true })`. For worker messages use `np.packView(source)` to copy just the logical elements into a fresh contiguous buffer with `shape` and `dtype`. Transposed, reversed and broadcast views keep their logical order. Each helper reads the supplied `data` property once, so a tensor that returns a snapshot shares only that snapshot.
 

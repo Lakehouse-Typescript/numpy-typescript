@@ -39,6 +39,7 @@ export {
 export * from "./create.js";
 export {
   fromView,
+  toView,
   packView,
   type ArrayView,
   type PackedView,

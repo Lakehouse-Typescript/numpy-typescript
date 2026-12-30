@@ -11,6 +11,8 @@ const page = `<!DOCTYPE html><meta charset=utf-8><body>
 <script type="module">
   try {
     const {np} = await import("numpy-typescript");
+    const masked=np.ma.fromView({shape:[2], data:Float32Array.of(1,9), mask:Uint8Array.of(0,1)});
+    if (masked.mean().get()!==1) throw Error("masked mean");
     const a=np.arange(15).reshape(3,5).slice("::-1",":");
     const cov=a.matmul(a.T).add(np.eye(3));
     const coeff=np.linalg.solve(cov,[1,2,3]);
@@ -33,7 +35,7 @@ const server = createServer(async (req, res) => {
       .end(page);
     return;
   }
-  if (/^\/(dist\/[a-z]+\.js|examples\/(fit|spectrum)\.mjs)$/.test(req.url)) {
+  if (/^\/(dist\/(?:ma\/)?[a-z]+\.js|examples\/(fit|spectrum)\.mjs)$/.test(req.url)) {
     try {
       const file = await readFile(new URL(".." + req.url, import.meta.url));
       res.writeHead(200, { "Content-Type": "text/javascript" }).end(file);

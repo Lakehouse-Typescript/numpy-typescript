@@ -9,7 +9,7 @@ export type TypedArray =
   | Uint16Array
   | Int8Array
   | Uint8Array;
-const storage = {
+export const storage = {
   float64: Float64Array,
   float32: Float32Array,
   int32: Int32Array,

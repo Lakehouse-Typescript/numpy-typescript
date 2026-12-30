@@ -1,6 +1,6 @@
 # NumPy array operations and Python interchange
 
-[Quick start](README.md) · [Install a local build](#install-a-local-build) · [Find the median of each feature](#find-the-median-of-each-feature) · [Measure each row of a view](#measure-each-row-of-a-view) · [Fit a fare model](#fit-a-fare-model) · [Align readings to a regular grid](#align-readings-to-a-regular-grid) · [Exchange arrays with Python](#exchange-arrays-with-python)
+[Quick start](README.md) · [Install a local build](#install-a-local-build) · [Find the median of each feature](#find-the-median-of-each-feature) · [Measure each row of a view](#measure-each-row-of-a-view) · [Keep Arrow nulls](#keep-arrow-nulls) · [Fit a fare model](#fit-a-fare-model) · [Align readings to a regular grid](#align-readings-to-a-regular-grid) · [Exchange arrays with Python](#exchange-arrays-with-python)
 
 ## Install a local build
 
@@ -32,6 +32,29 @@ console.log(np.linalg.norm(points, 2, 1).tolist()); // [5, 13]
 ```
 
 To share the view with `scipy-typescript`, pass `points` to its `asMatrix` helper. The result is a fresh array of rows in the selected order.
+
+## Keep Arrow nulls
+
+`np.ma.fromArrow` opens a numeric vector as a masked array. A fixed-size list becomes a matrix. Each missing list masks its entire row, and missing child elements mask individual cells. Valid NaNs remain distinct from nulls.
+
+```js
+import np from "numpy-typescript";
+import { fixedSizeList, vectorFromArray, vectorFromBuffers } from "arrow-typescript";
+
+const locations = vectorFromArray(
+  [[0, 4], null, [2, null], [4, 8]],
+  fixedSizeList("float32", 2),
+);
+const xy = np.ma.fromArrow(locations);
+console.log(xy.count(0).tolist()); // [3, 2]
+console.log(xy.mean(0).filled(NaN).tolist()); // [2, 6]
+const y = np.ma.toArrowBuffers(xy.slice(":", 1));
+console.log(vectorFromBuffers(y.type, y).toArray()); // [4, null, null, 8]
+```
+
+Aligned numeric data uses a read-only view of the Arrow storage. Pass `{ copy: true }` for independent values. Boolean and float16 vectors expand to byte booleans and float32 respectively. Integer support covers signed and unsigned 8-, 16- and 32-bit values. Keep 64-bit identifiers in their original Arrow column or a pandas index.
+
+For a DataFrame, use `np.ma.fromView(frame.toMaskedMatrix())`. The row-major values and mask share the supplied buffers. One mask byte marks each missing cell with `1` and each observation with `0`. The array supports `get`, `slice`, `.T`, `count`, `sum` and `mean`. Fully masked groups yield masked results. Use `filled(value)` to create an independent dense array.
 
 ## Fit a fare model
 

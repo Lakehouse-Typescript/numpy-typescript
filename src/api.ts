@@ -122,3 +122,5 @@ export { ndindex, ndenumerate, ix_ } from "./indexing.js";
 export type { PCGState, Seed } from "./random.js";
 export type { FFTNorm } from "./fft.js";
 export { array2string, type PrintOptions } from "./format.js";
+
+export * as ma from "./ma/index.js";

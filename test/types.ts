@@ -99,3 +99,16 @@ expect<NDArray>(np.fromView(packet));
 np.fromView({ shape: [1], data: [1] });
 // @ts-expect-error A buffer descriptor always carries its shape.
 np.fromView({ data: new Float32Array(8) });
+
+const masked = np.ma.fromView({
+  data: new Float64Array(6),
+  shape: [2, 3],
+  mask: new Uint8Array(6),
+});
+expect<np.ma.MaskedArray>(masked.T);
+expect<number | null>(masked.get(1, 1));
+expect<NDArray>(masked.mean(0).filled(NaN));
+expect<NDArray>(masked.count({ axis: 1, keepdims: true }));
+expect<DType>(np.ma.toArrowBuffers(masked.slice(":", 1)).type);
+// @ts-expect-error A masked view requires one mask byte per value.
+np.ma.fromView({ data: new Float32Array(3), shape: [3] });

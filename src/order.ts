@@ -1,6 +1,8 @@
-import { type Input, asarray, zeros } from "./array.js";
+import { type Input, type NDArray, asarray, zeros } from "./array.js";
 import { axisIndex, dim, integer, range, walk } from "./layout.js";
 import { result_type } from "./math.js";
+import { insertionIndex } from "./selection.js";
+
 function compare(x: number, y: number) {
   return Number.isNaN(x)
     ? Number(!Number.isNaN(y))
@@ -33,28 +35,30 @@ export const sort = (value: Input, axis: number | null = -1) =>
 export const argsort = (value: Input, axis: number | null = -1) =>
   ordered(value, axis, true);
 export const msort = (value: Input) => sort(value, 0);
+function positions(
+  a: NDArray,
+  query: Input,
+  right: boolean,
+  descending = false,
+) {
+  const find = insertionIndex(descending ? a.slice("::-1") : a, right);
+  // The insertion point after the final key is the length itself.
+  const dtype = a.size > 0x7fffffff ? "float64" : "int32";
+  return asarray(query).map(descending ? (x) => a.size - find(x) : find, dtype);
+}
 export function searchsorted(
   value: Input,
   query: Input,
   side: "left" | "right" = "left",
 ) {
   const a = asarray(value);
-  if (a.ndim !== 1) throw new RangeError("Expected a sorted vector");
-  if (side !== "left" && side !== "right")
+  if (a.ndim !== 1) {
+    throw new RangeError("Expected a sorted vector");
+  }
+  if (side !== "left" && side !== "right") {
     throw new RangeError("Unknown insertion side");
-  const { data, offset, size } = a,
-    stride = a.strides[0];
-  return asarray(query).map((x) => {
-    let l = 0,
-      r = size;
-    while (l < r) {
-      const mid = Math.floor((l + r) / 2),
-        d = compare(data[offset + mid * stride], x);
-      if (d < 0 || (side === "right" && d === 0)) l = mid + 1;
-      else r = mid;
-    }
-    return l;
-  }, "int32");
+  }
+  return positions(a, query, side === "right");
 }
 export function unique(value: Input) {
   const a = asarray(value);
@@ -110,17 +114,20 @@ export function bincount(
 }
 export function digitize(value: Input, bins: Input, right = false) {
   const a = asarray(bins);
-  if (a.ndim !== 1) throw new RangeError("Expected a bin vector");
-  const down = a.size > 1 && a.item(-1) < a.item(0);
-  for (let i = 1; i < a.size; i++)
-    if (down ? a.item(i) > a.item(i - 1) : a.item(i) < a.item(i - 1))
-      throw new RangeError("Bin edges must be monotonic");
-  const idx = searchsorted(
-    down ? a.slice("::-1") : a,
-    value,
-    right ? "left" : "right",
-  );
-  return down ? idx.map((x) => a.size - x, "int32") : idx;
+  if (a.ndim !== 1) {
+    throw new RangeError("Expected a bin vector");
+  }
+  const { data, offset, size } = a,
+    step = a.strides[0];
+  const down = size > 1 && data[offset + (size - 1) * step] < data[offset];
+  if (step !== 0) {
+    for (let i = 1, p = offset + step; i < size; i++, p += step) {
+      if (down ? data[p] > data[p - step] : data[p] < data[p - step]) {
+        throw new RangeError("Bin edges must be monotonic");
+      }
+    }
+  }
+  return positions(a, value, !right, down);
 }
 export function argsortByKeys(keys: readonly Input[], axis = -1) {
   if (!keys.length) throw new RangeError("Expected sort keys");

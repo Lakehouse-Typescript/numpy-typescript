@@ -19,7 +19,7 @@ import {
 import { multiply, divide } from "./math.js";
 import { linspace } from "./create.js";
 import { atleast_2d, concatenate } from "./manipulation.js";
-import { searchsorted } from "./order.js";
+import { insertionIndex } from "./selection.js";
 import { diff } from "./reduce.js";
 export function average(
   value: Input,
@@ -306,6 +306,14 @@ export function histogram(
   return [counts, edges] as const;
 }
 
+function fraction(t: number, start: number, end: number) {
+  const span = end - start;
+  // Halve before subtracting opposite finite extremes.
+  return Number.isFinite(span)
+    ? (t - start) / span
+    : (t / 2 - start / 2) / (end / 2 - start / 2);
+}
+
 export function interp(
   value: Input,
   xp: Input,
@@ -316,23 +324,38 @@ export function interp(
   const x = asarray(value),
     u = asarray(xp),
     v = asarray(fp);
-  if (!u.size || u.ndim !== 1 || v.ndim !== 1 || u.size !== v.size)
+  if (!u.size || u.ndim !== 1 || v.ndim !== 1 || u.size !== v.size) {
     throw new RangeError("Expected nonempty vectors of equal length");
-  const idx = searchsorted(u, x, "right");
-  return x.map((t, i) => {
-    if (Number.isNaN(t)) return NaN;
-    const k = idx.data[i];
-    if (!k) return left ?? v.item(0);
-    if (k === u.size)
-      return t === u.item(-1) ? v.item(-1) : (right ?? v.item(-1));
-    const a = u.item(k - 1),
-      b = u.item(k);
-    if (t === a) return v.item(k - 1);
-    // Halving both differences keeps spans between opposite finite extremes representable.
-    const w = Number.isFinite(b - a)
-      ? (t - a) / (b - a)
-      : (t / 2 - a / 2) / (b / 2 - a / 2);
-    return v.item(k - 1) * (1 - w) + v.item(k) * w;
+  }
+  const find = insertionIndex(u, true),
+    du = u.strides[0],
+    dv = v.strides[0];
+  // Consume each position directly, without allocating an index array.
+  return x.map((t) => {
+    if (Number.isNaN(t)) {
+      return NaN;
+    }
+    const k = find(t);
+    if (!k) {
+      return left ?? v.data[v.offset];
+    }
+    const p = u.offset + (k - 1) * du,
+      q = v.offset + (k - 1) * dv,
+      a = u.data[p];
+    if (t === a) {
+      return v.data[q];
+    }
+    if (k === u.size) {
+      return right ?? v.data[q];
+    }
+    const b = u.data[p + du];
+    // Compute the smaller weight directly. Subtracting a rounded weight
+    // from one can erase the entire distance to the right endpoint.
+    const nearRight = b - t < t - a;
+    const w = nearRight ? fraction(t, b, a) : fraction(t, a, b);
+    return nearRight
+      ? v.data[q] * w + v.data[q + dv] * (1 - w)
+      : v.data[q] * (1 - w) + v.data[q + dv] * w;
   });
 }
 export function trapezoid(

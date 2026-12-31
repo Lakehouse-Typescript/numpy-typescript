@@ -41,6 +41,12 @@ measure("row quartiles 1024 × 1024", () =>
 const repeated = np.broadcast_to(b, a.shape);
 measure("95th percentile, repeated rows", () => np.quantile(repeated, 0.95, 0));
 measure("column medians 1024 × 1024", () => np.median(a, 0));
+const keys = np.arange(65536),
+  samples = np.linspace(0, keys.size - 1, a.size),
+  queries = a.map((x) => (x + 4) * 8192);
+measure("searchsorted, ordered queries", () => np.searchsorted(keys, samples));
+measure("searchsorted, random queries", () => np.searchsorted(keys, queries));
+measure("interp, ordered queries", () => np.interp(samples, keys, keys));
 measure("histogram 1024 × 1024, 256 bins", () => np.histogram(a, 256)[0]);
 const edges = np.linspace(-1, 1, 257).map((x) => 4 * x ** 3);
 measure("histogram, 256 uneven bins", () => np.histogram(a, edges)[0]);

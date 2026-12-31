@@ -1,4 +1,56 @@
+import type { NDArray } from "./array.js";
 import type { TypedArray } from "./layout.js";
+
+export function insertionIndex(a: NDArray, right: boolean) {
+  const { data, offset, size } = a,
+    step = a.strides[0];
+  function before(i: number, x: number) {
+    const key = data[offset + i * step];
+    // NaNs sort last. A numeric query never advances past a NaN key.
+    return (
+      (right ? key <= x : key < x) ||
+      (Number.isNaN(x) && (right || !Number.isNaN(key)))
+    );
+  }
+  if (step === 0) {
+    return (x: number) => (size && before(0, x) ? size : 0);
+  }
+
+  // Nearby queries often stay in the same interval or cross just one key.
+  // Check its boundaries, then binary search the remaining range for jumps.
+  let last = 0;
+  return (x: number) => {
+    let lo = 0,
+      hi = size;
+    if (last > 0 && !before(last - 1, x)) {
+      hi = last - 1;
+      if (hi === 0 || before(hi - 1, x)) {
+        last = hi;
+        return last;
+      }
+    } else if (last < size && before(last, x)) {
+      lo = last + 1;
+      if (lo === size || !before(lo, x)) {
+        last = lo;
+        return last;
+      }
+    } else {
+      return last;
+    }
+    while (lo < hi) {
+      // The unsigned shift is safe only when lo + hi fits in 32 bits.
+      const mid =
+        size <= 0x7fffffff ? (lo + hi) >>> 1 : lo + Math.floor((hi - lo) / 2);
+      if (before(mid, x)) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    last = lo;
+    return last;
+  };
+}
 
 // Partition the private copy into values below, equal to and above the pivot.
 function partition(

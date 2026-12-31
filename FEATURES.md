@@ -16,7 +16,8 @@ Examples use `import np from "numpy-typescript"`. Named exports use the same fun
 | Mixed numeric arrays                                   | A shared type selected by `promote_types` and `result_type`                                  |
 | Signed and unsigned 32-bit mixture                     | `float64`                                                                                    |
 | Integer sums, products, means, and variances           | `float64`                                                                                    |
-| Indices returned by sorting and search                 | `int32`                                                                                      |
+| Indices returned by sorting                            | `int32`                                                                                      |
+| `searchsorted` and `digitize` positions                | `int32` for vectors shorter than 2³¹ entries, otherwise `float64`                            |
 | Complex spectra                                        | `ComplexArray` with two `float64` components                                                 |
 
 The real array engine uses JavaScript number arithmetic. Exact integer calculations stay within the safe integer range. Integer constructors and scalar writes check the representable range. Arithmetic and explicit `.astype()` casts use fixed-width conversion, including wraparound. A JavaScript integer combined with a typed integer array uses that dtype for arithmetic and checks the scalar range. Use `.astype("float64")` to widen the array first. `iinfo` and `finfo` describe each type.
@@ -126,6 +127,8 @@ For floating-point inputs, `nanvar` and `nanstd` count non-NaN values in each sl
 | Skip NaNs       | `nansum`, `nanprod`, `nanmean`, `nanmin`, `nanmax`, `nanvar`, `nanstd`, `nanmedian`, `nanquantile`, `nanpercentile`, `nanargmin`, `nanargmax`, `nancumsum`, `nancumprod` |
 | Order and group | `sort`, `argsort`, `lexsort`, `searchsorted`, `bincount`, `digitize`, `histogram`, `histogram_bin_edges`                                                                 |
 | Sets            | `unique`, `unique_all`, `isin`, `union1d`, `intersect1d`, `setdiff1d`, `setxor1d`                                                                                        |
+
+`searchsorted` and `digitize` can return the length of the key or bin vector. For example, `np.searchsorted(np.broadcast_to([7], [2 ** 32]), 8).item()` returns `4294967296`. A broadcast vector shares one stored key, so this lookup requires no large allocation.
 
 Sorts return new arrays and preserve ties. `unique_all` returns `values`, `indices`, `inverse_indices`, and `counts`. Quantiles use linear interpolation.
 

@@ -34,6 +34,8 @@ measure("95th percentile 1024 × 1024", () => np.quantile(a, 0.95));
 measure("row quartiles 1024 × 1024", () =>
   np.quantile(a, [0.25, 0.5, 0.75], 1),
 );
+const repeated = np.broadcast_to(b, a.shape);
+measure("95th percentile, repeated rows", () => np.quantile(repeated, 0.95, 0));
 measure("column medians 1024 × 1024", () => np.median(a, 0));
 measure("histogram 1024 × 1024, 256 bins", () => np.histogram(a, 256)[0]);
 const edges = np.linspace(-1, 1, 257).map((x) => 4 * x ** 3);

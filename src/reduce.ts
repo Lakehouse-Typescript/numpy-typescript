@@ -308,15 +308,11 @@ export const cumsum = cumulative(false, false),
   nancumsum = cumulative(false, true),
   nancumprod = cumulative(true, true);
 
-function interpolate(group: Float64Array, t: number) {
-  const lo = Math.floor(t),
-    w = t - lo,
-    left = group[lo];
+function interpolate(left: number, right: number, w: number) {
   if (!w) {
     return left;
   }
-  const right = group[lo + 1],
-    span = right - left;
+  const span = right - left;
   if (
     !Number.isFinite(span) &&
     Number.isFinite(left) &&
@@ -354,10 +350,25 @@ function quantiles(
     return out.fill(NaN);
   }
 
+  const groups = product(shape);
+  // A broadcast slice can be larger than any typed array. Read its one
+  // physical value once, retaining the rank fraction for infinities and -0.
+  if (axes.every((k) => a.shape[k] === 1 || a.strides[k] === 0)) {
+    walk(outer, [a.strides], [a.offset], (i, [p]) => {
+      const x = a.data[p];
+      for (let j = 0; j < levels.length; j++) {
+        const t = (length - 1) * levels[j];
+        out.data[j * groups + i] = medianOnly
+          ? x
+          : interpolate(x, x, t - Math.floor(t));
+      }
+    });
+    return out;
+  }
+
   // Visit one output position at a time. Only its reduced dimensions need
   // scratch storage, even when the input is a reversed or broadcast view.
-  const groups = product(shape),
-    group = new Float64Array(length),
+  const group = new Float64Array(length),
     select = medianOnly ? null : rankSelector(levels, length);
   const inner = axes.map((k) => a.shape[k]),
     strides = axes.map((k) => a.strides[k]),
@@ -408,8 +419,12 @@ function quantiles(
       }
     }
     for (let j = 0; j < levels.length; j++) {
+      const t = (count - 1) * levels[j],
+        lo = Math.floor(t);
       out.data[j * groups + i] =
-        count > 0 ? interpolate(group, (count - 1) * levels[j]) : NaN;
+        count > 0
+          ? interpolate(group[lo], group[Math.ceil(t)], t - lo)
+          : NaN;
     }
   });
   return out;

@@ -94,3 +94,26 @@ test("ties retain signed zeros and exact ranks preserve infinities", () => {
     Infinity,
   ]);
 });
+
+test("constant broadcast slices need no storage per logical sample", () => {
+  const base = np.array([3, NaN, 9]).slice("::-1");
+  const x = np.broadcast_to(base, [2 ** 50, 3]);
+  assert.deepEqual(np.nanmedian(x, 0).tolist(), [9, NaN, 3]);
+  assert.deepEqual(np.percentile(x, [5, 95], 0).tolist(), [
+    [9, NaN, 3],
+    [9, NaN, 3],
+  ]);
+});
+
+test("repeated samples preserve interpolation at nonfinite values and signed zero", () => {
+  const x = np.broadcast_to([Infinity, -Infinity, -0, NaN, 3], [2, 1, 5]);
+  const opts = { axis: [1, 0], keepdims: true };
+  for (const op of [np.quantile, np.nanquantile]) {
+    const q = [0, 0.25, 0.5, 1];
+    assert.deepEqual(op(x, q, opts).tolist(), op(x.copy(), q, opts).tolist());
+  }
+  assert.deepEqual(
+    np.median(x, opts).tolist(),
+    np.median(x.copy(), opts).tolist(),
+  );
+});

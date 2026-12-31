@@ -127,6 +127,8 @@ Use `axis: null` for all dimensions and `axis: -1` for the last. Multiple axes f
 
 Sorts return new arrays and preserve ties. `unique_all` returns `values`, `indices`, `inverse_indices`, and `counts`. Quantiles use linear interpolation.
 
+Request several percentiles together with `np.percentile(a, [50, 95, 99], 1)`. For a matrix with `m` rows, the result has shape `[3, m]` in the requested order. Percentiles, quantiles and medians reuse a temporary buffer sized for one slice and leave the input unchanged.
+
 `histogram(a, bins, limits, density, weights)` returns `[counts, edges]`. Each bin includes its left edge. The final bin also includes its right edge. Weights must have the same shape as the samples. Both can be strided views.
 
 Pass a bin count for equal-width bins or supply a nondecreasing list of edges. If floating-point rounding would give two generated edges the same value, `histogram` and `histogram_bin_edges` throw a `RangeError`. Choose fewer bins or a wider range. Explicit edges may repeat and must be free of `NaN`.

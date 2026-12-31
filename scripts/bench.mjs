@@ -30,6 +30,11 @@ measure("add scalar to 1024 × 1024", () => a.add(2));
 measure("broadcast 1024 × 1024 + 1024", () => a.add(b));
 measure("sum 1024 × 1024", () => a.sum());
 measure("column means 1024 × 1024", () => a.mean(0));
+measure("95th percentile 1024 × 1024", () => np.quantile(a, 0.95));
+measure("row quartiles 1024 × 1024", () =>
+  np.quantile(a, [0.25, 0.5, 0.75], 1),
+);
+measure("column medians 1024 × 1024", () => np.median(a, 0));
 measure("histogram 1024 × 1024, 256 bins", () => np.histogram(a, 256)[0]);
 const edges = np.linspace(-1, 1, 257).map((x) => 4 * x ** 3);
 measure("histogram, 256 uneven bins", () => np.histogram(a, edges)[0]);

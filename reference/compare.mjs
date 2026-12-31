@@ -307,6 +307,16 @@ for (let trial = 0; trial < count; trial++) {
   ])
     check(op, [b], undefined, true);
   check("quantile", [a, [0.1, 0.2, 0.5, 0.9], axis]);
+  // Exercise partial selection, repeated ranks and varying NaN counts.
+  const series = np.random.default_rng(seed).normal(0, 1, [3, 4, 97]);
+  const gaps = series.map((x, i) => (i % 7 < i % 3 ? NaN : x));
+  check("quantile", [
+    series.slice("::-1", ":", "::-1"),
+    [0.9, 0, 0.5, 0.9, 1],
+    [2, 0],
+  ]);
+  check("nanpercentile", [gaps.T, [97, 10, 25, 50], 0]);
+  check("nanmedian", [gaps, -1]);
   check("diff", [a, 2, -1]);
   const i = np.array([[dim(m) - 1], [dim(m) - m]]),
     j = np.array([0, -1, dim(k) - 1]);

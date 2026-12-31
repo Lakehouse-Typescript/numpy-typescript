@@ -11,6 +11,7 @@ import {
 } from "./layout.js";
 import { asarray, zeros, type Input, type NDArray } from "./array.js";
 import { subtract } from "./math.js";
+import { middle, rankSelector } from "./selection.js";
 export interface ReductionOptions {
   axis?: Axis;
   keepdims?: boolean;
@@ -53,7 +54,12 @@ function reductionPlan(a: NDArray, axes: readonly number[], keep: boolean) {
   const s = a.shape.map((n, k) => (reduced[k] ? 1 : n)),
     strides = cStrides(s).map((step, k) => (reduced[k] ? 0 : step));
   const shape = keep ? s : s.filter((_, k) => !reduced[k]);
-  return { shape, strides, length: product(axes.map((k) => a.shape[k])) };
+  return {
+    shape,
+    strides,
+    outer: s,
+    length: product(axes.map((k) => a.shape[k])),
+  };
 }
 // Neumaier compensation keeps small terms when a large partial sum cancels.
 function roundoff(s: number, x: number, t: number) {
@@ -294,43 +300,24 @@ export const cumsum = cumulative(false, false),
   cumprod = cumulative(true, false),
   nancumsum = cumulative(false, true),
   nancumprod = cumulative(true, true);
-// Each reduction group is a private copy. Partition just the middle ranks,
-// then fall back to sorting if repeated uneven partitions exhaust the budget.
-function middle(group: number[]): number {
-  const mid = Math.floor(group.length / 2);
-  let low = 0,
-    high = group.length,
-    budget = 4 * group.length;
-  while (high - low > 1) {
-    budget -= high - low;
-    if (budget < 0) {
-      group.sort((x, y) => x - y);
-      break;
-    }
-    const pivot = group[Math.floor((low + high) / 2)];
-    let left = low,
-      right = high,
-      i = low;
-    while (i < right) {
-      const x = group[i];
-      if (x < pivot) {
-        group[i++] = group[left];
-        group[left++] = x;
-      } else if (x > pivot) {
-        group[i] = group[--right];
-        group[right] = x;
-      } else i++;
-    }
-    if (mid < left) high = left;
-    else if (mid >= right) low = right;
-    else break;
+
+function interpolate(group: Float64Array, t: number) {
+  const lo = Math.floor(t),
+    w = t - lo,
+    left = group[lo];
+  if (!w) {
+    return left;
   }
-  const upper = group[mid];
-  if (group.length % 2) return upper;
-  let lower = group[0];
-  for (let i = 1; i < mid; i++) lower = Math.max(lower, group[i]);
-  const sum = lower + upper;
-  return Number.isFinite(sum) ? sum / 2 : lower / 2 + upper / 2;
+  const right = group[lo + 1],
+    span = right - left;
+  if (
+    !Number.isFinite(span) &&
+    Number.isFinite(left) &&
+    Number.isFinite(right)
+  ) {
+    return left * (1 - w) + right * w;
+  }
+  return w < 0.5 ? left + span * w : right - span * (1 - w);
 }
 
 function quantiles(
@@ -344,39 +331,78 @@ function quantiles(
   const a = asarray(value),
     qs = asarray(q),
     { axis: ax, keepdims } = settings(axis, keep),
-    axes = axesOf(ax, a.ndim);
-  for (const v of qs)
-    if (!(v >= 0 && v <= 1))
+    axes = axesOf(ax, a.ndim).sort((x, y) => x - y);
+  const levels = qs.toTypedArray();
+  for (const v of levels) {
+    if (!(v >= 0 && v <= 1)) {
       throw new RangeError("Quantiles must be between 0 and 1");
-  const { shape, strides, length } = reductionPlan(a, axes, keepdims);
-  if (!skip && !length) throw new RangeError("Quantile of empty data");
-  const groups = Array.from({ length: product(shape) }, () => [] as number[]),
-    out = zeros([...qs.shape, ...shape]);
-  walk(a.shape, [a.strides, strides], [a.offset, 0], (_, [p, j]) => {
-    const v = a.data[p];
-    if (!skip || !Number.isNaN(v)) groups[j].push(v);
-  });
-  groups.forEach((g, i) => {
-    const valid = g.length && !g.includes(NaN);
-    if (medianOnly) {
-      out.data[i] = valid ? middle(g) : NaN;
+    }
+  }
+  const { shape, outer, length } = reductionPlan(a, axes, keepdims);
+  if (!skip && !length) {
+    throw new RangeError("Quantile of empty data");
+  }
+  const out = zeros([...qs.shape, ...shape]);
+  if (!out.size || !length) {
+    return out.fill(NaN);
+  }
+
+  // Visit one output position at a time. Only its reduced dimensions need
+  // scratch storage, even when the input is a reversed or broadcast view.
+  const groups = product(shape),
+    group = new Float64Array(length),
+    select = medianOnly ? null : rankSelector(levels, length);
+  const inner = axes.map((k) => a.shape[k]),
+    strides = axes.map((k) => a.strides[k]),
+    width = inner.pop() ?? 1,
+    step = strides.pop() ?? 0;
+  let count = 0,
+    negativeZero = false;
+  function collect(p: number, n: number, stride: number) {
+    for (let i = 0; i < n; i++, p += stride) {
+      const x = a.data[p];
+      if (Number.isNaN(x)) {
+        if (!skip) {
+          count = -1;
+          return;
+        }
+        continue;
+      }
+      if (Object.is(x, -0)) {
+        negativeZero = true;
+      }
+      group[count++] = x;
+    }
+  }
+  walk(outer, [a.strides], [a.offset], (i, [p]) => {
+    count = 0;
+    negativeZero = false;
+    if (a.isContiguous && groups === 1) {
+      collect(p, length, 1);
+    } else if (!inner.length) {
+      collect(p, width, step);
+    } else {
+      walk(inner, [strides], [p], (_, [start]) => {
+        if (count >= 0) {
+          collect(start, width, step);
+        }
+      });
+    }
+    if (!select) {
+      out.data[i] = count > 0 ? middle(group, count) : NaN;
       return;
     }
-    if (valid) g.sort((x, y) => x - y);
-    for (let j = 0; j < qs.size; j++) {
-      const t = (g.length - 1) * qs.item(j),
-        lo = Math.floor(t),
-        w = t - lo;
-      const left = g[lo], right = g[lo + 1], span = right - left;
-      out.data[j * groups.length + i] = !valid
-        ? NaN
-        : w === 0
-          ? left
-          : !Number.isFinite(span) && Number.isFinite(left) && Number.isFinite(right)
-            ? left * (1 - w) + right * w
-            : w < 0.5
-              ? left + span * w
-              : right - span * (1 - w);
+    if (count > 0) {
+      if (negativeZero) {
+        // Preserve the original order of +0 and -0 for exact ranks.
+        group.subarray(0, count).sort((x, y) => x - y);
+      } else {
+        select(group, count);
+      }
+    }
+    for (let j = 0; j < levels.length; j++) {
+      out.data[j * groups + i] =
+        count > 0 ? interpolate(group, (count - 1) * levels[j]) : NaN;
     }
   });
   return out;

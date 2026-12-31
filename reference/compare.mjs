@@ -216,6 +216,9 @@ for (let trial = 0; trial < count; trial++) {
   }
   check("linalg.lstsq", [b, rhs], np.linalg.lstsq(b, rhs)[0]);
   check("linalg.norm", [a, 2, -1]);
+  for (const p of [0, 1, 3, -2, 0.5]) {
+    check("linalg.norm", [shifted, p, 0, true]);
+  }
   check("linalg.norm", [a, "fro", [1, 2]]);
   const len = dim(83),
     norm = ["backward", "ortho", "forward"][trial % 3];

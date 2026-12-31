@@ -35,7 +35,7 @@ const server = createServer(async (req, res) => {
       .end(page);
     return;
   }
-  if (/^\/(dist\/(?:ma\/)?[a-z]+\.js|examples\/(fit|spectrum)\.mjs)$/.test(req.url)) {
+  if (/^\/(dist\/(?:(?:ma|linalg)\/)?[a-z]+\.js|examples\/(fit|spectrum)\.mjs)$/.test(req.url)) {
     try {
       const file = await readFile(new URL(".." + req.url, import.meta.url));
       res.writeHead(200, { "Content-Type": "text/javascript" }).end(file);

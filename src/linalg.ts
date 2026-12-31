@@ -9,6 +9,7 @@ import {
 } from "./layout.js";
 import { eye, identity } from "./create.js";
 import { abs, multiply, square } from "./math.js";
+import { conditionInput, frobenius, norm2, vectorNorm } from "./linalg/norms.js";
 import { moveaxis } from "./manipulation.js";
 import { matmul } from "./products.js";
 export { matmul, outer, cross, tensordot } from "./products.js";
@@ -158,33 +159,6 @@ export function cholesky(value: Input, upper = false) {
       }
     return [upper ? out.T.copy() : out];
   })[0];
-}
-function norm2(
-  x: ArrayLike<number>,
-  start = 0,
-  step = 1,
-  count = Math.ceil((x.length - start) / step),
-) {
-  let scale = 0,
-    ssq = 1;
-  for (let i = start; count > 0; i += step, count--) {
-    const v = Math.abs(x[i]);
-    if (Number.isNaN(v)) return NaN;
-    if (v === Infinity) {
-      scale = Infinity;
-      continue;
-    }
-    if (v > scale) {
-      ssq = 1 + ssq * (scale / v) ** 2;
-      scale = v;
-    } else if (v > 0) ssq += (v / scale) ** 2;
-  }
-  return scale * Math.sqrt(ssq);
-}
-function frobenius(x: NDArray) {
-  return x.isContiguous
-    ? norm2(x.data, x.offset, 1, x.size)
-    : norm2(x.toTypedArray());
 }
 export function qr(
   value: Input,
@@ -502,26 +476,10 @@ export function norm(
     const x = moveaxis(a, axes, [-2, -1]);
     out = batched(x, [[]], (v) => [matrixNorm(v, ord)])[0];
   } else if (axes.length === 1 && typeof ord !== "string") {
-    const x = moveaxis(a, axes[0], -1),
-      n = x.shape.at(-1)!;
-    out = zeros(x.shape.slice(0, -1));
-    // Walk the original storage directly, including reversed and repeated axes.
-    if (ord === null || ord === 2) {
-      walk(out.shape, [x.strides], [x.offset], (i, [start]) => {
-        out.data[i] = norm2(x.data, start, x.strides.at(-1)!, n);
-      });
-    } else walk(out.shape, [], [], (i, _, idx) => {
-      const v = x.slice(...idx);
-      if (ord === 0) out.data[i] = v.ne(0).sum().item();
-      else if (ord === Infinity || ord === -Infinity)
-        out.data[i] = (ord > 0 ? abs(v).max() : abs(v).min()).item();
-      else {
-        let s = 0;
-        for (let j = 0; j < n; j++) s += Math.abs(v.item(j)) ** ord;
-        out.data[i] = s ** (1 / ord);
-      }
-    });
-  } else throw new RangeError("Invalid axis or norm order");
+    out = vectorNorm(moveaxis(a, axes[0], -1), ord ?? 2);
+  } else {
+    throw new RangeError("Invalid axis or norm order");
+  }
   return keepdims
     ? out.reshape(a.shape.map((n, i) => (axes.includes(i) ? 1 : n)))
     : out;
@@ -533,7 +491,9 @@ export function cond(value: Input, p: NormOrder = null) {
   if (!m || !n) {
     throw new LinAlgError("Expected a nonempty matrix");
   }
-  return batched(a, [[]], (x) => {
+  const basis = spectral || !a.size ? undefined : identity(n);
+  return batched(a, [[]], (sample) => {
+    const x = conditionInput(sample);
     if (spectral) {
       const s = svdvals(x);
       return [
@@ -547,12 +507,11 @@ export function cond(value: Input, p: NormOrder = null) {
       ];
     }
     // A nonzero determinant can underflow. Detect a zero pivot during inversion.
-    const y = x.astype("float64", false),
-      { sign, rhs } = eliminate(y, identity(n));
+    const { sign, rhs } = eliminate(x, basis);
     if (sign === 0) {
       return [asarray(Infinity)];
     }
-    const inverse = new NDArray(rhs, y.shape);
-    return [multiply(matrixNorm(y, p), matrixNorm(inverse, p))];
+    const inverse = new NDArray(rhs, x.shape);
+    return [multiply(matrixNorm(x, p), matrixNorm(inverse, p))];
   })[0];
 }

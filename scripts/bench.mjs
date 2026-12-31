@@ -31,6 +31,10 @@ measure("broadcast 1024 × 1024 + 1024", () => a.add(b));
 measure("sum 1024 × 1024", () => a.sum());
 measure("column means 1024 × 1024", () => a.mean(0));
 measure("95th percentile 1024 × 1024", () => np.quantile(a, 0.95));
+const ordered = np.arange(a.size),
+  reversed = ordered.slice("::-1");
+measure("95th percentile, sorted", () => np.quantile(ordered, 0.95));
+measure("95th percentile, reversed", () => np.quantile(reversed, 0.95));
 measure("row quartiles 1024 × 1024", () =>
   np.quantile(a, [0.25, 0.5, 0.75], 1),
 );

@@ -59,8 +59,31 @@ export function middle(group: Float64Array, count: number) {
   return Number.isFinite(sum) ? sum / 2 : lower / 2 + upper / 2;
 }
 
+const smallSlice = 32;
+
+// Three-way partitioning can repeatedly move a sorted tail out of order.
+// Check for either direction first. Unordered data usually fails in a few steps.
+function orderMonotone(values: Float64Array, count: number) {
+  let ascending = true,
+    descending = true;
+  for (let i = 1; i < count; i++) {
+    if (values[i - 1] > values[i]) {
+      ascending = false;
+    } else if (values[i - 1] < values[i]) {
+      descending = false;
+    }
+    if (!ascending && !descending) {
+      return false;
+    }
+  }
+  if (!ascending) {
+    values.subarray(0, count).reverse();
+  }
+  return true;
+}
+
 function preferSort(length: number, ranks: number) {
-  return length <= 32 || ranks * 4 >= length;
+  return length <= smallSlice || ranks * 4 >= length;
 }
 
 // Recurse only into partitions that contain a requested rank. Limit depth
@@ -106,7 +129,7 @@ export function rankSelector(levels: TypedArray, length: number) {
   const depth = 2 * Math.ceil(Math.log2(length));
   let previous = 0;
   return (values: Float64Array, count: number) => {
-    if (count < 2) {
+    if (count < 2 || (count > smallSlice && orderMonotone(values, count))) {
       return;
     }
     if (!ranks || preferSort(count, ranks.length)) {

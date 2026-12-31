@@ -42,10 +42,23 @@ test("multi-axis percentiles respect offsets, negative strides and keepdims", ()
   assert.deepEqual(np.quantile(repeated, 0.95, 0).tolist(), [3, 5, 9]);
 });
 
+test("a late change of direction still requires selection", () => {
+  const x = np.arange(129);
+  x.set(128, -1);
+  for (const view of [x, x.slice("::-1")]) {
+    assert.deepEqual(np.quantile(view, [0, 0.5, 1]).tolist(), [-1, 63, 127]);
+  }
+});
+
 test("nanquantile recomputes ranks for each valid prefix of the buffer", () => {
   const lengths = [128, 73, 1, 0, 73, 8, 127];
-  const rows = lengths.map((n) =>
-    Array.from({ length: 128 }, (_, i) => (i < n ? i : NaN)),
+  const rows = lengths.map((n, row) =>
+    Array.from({ length: 128 }, (_, i) => {
+      if (i >= n) {
+        return NaN;
+      }
+      return row % 2 ? i : (i + 17) % n;
+    }),
   );
   const x = np.array(rows).slice(":", "::-1");
   const q = [0.875, 0, 0.25, 1];

@@ -53,6 +53,10 @@ for (let trial = 0; trial < count; trial++) {
     "nancumprod",
   ])
     check(op, [missing, -1]);
+  // NumPy places dtype and out before ddof.
+  for (const op of ["nanvar", "nanstd"]) {
+    check(op, [missing, 0, null, null, 2], np[op](missing, 0, 2), true);
+  }
   check("nanquantile", [missing, [0.2, 0.8], 0]);
   check("nanpercentile", [missing, 95, 1]);
   for (const op of [

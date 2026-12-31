@@ -226,7 +226,14 @@ function reduce(
       residual[j] += d;
       accumulate(j, d * d);
     });
+    // NumPy uses ordinary variance for integer and boolean inputs.
+    const nanAware = skip && (a.dtype === "float32" || a.dtype === "float64");
     for (let j = 0; j < n; j++) {
+      if (!counts[j] || (nanAware && counts[j] <= ddof)) {
+        // An empty sum of squares is zero when the divisor is positive.
+        out.data[j] = ddof < 0 ? 0 : NaN;
+        continue;
+      }
       // Correct for the gap between the exact mean and its rounded value.
       const sum = values[j] + correction![j] - (residual[j] / counts[j]) * residual[j];
       const v = Math.max(0, sum) / Math.max(0, counts[j] - ddof);

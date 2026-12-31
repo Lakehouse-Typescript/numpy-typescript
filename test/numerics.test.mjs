@@ -30,6 +30,32 @@ test("deviations preserve adjacent values and repeated decimal slices", () => {
   eq(np.var(x.slice(1)), 2 ** -106);
   eq(np.nanstd([0.1, 0.1, NaN, 0.1]), 0);
 });
+test("nanvar and nanstd check degrees of freedom per floating-point slice", () => {
+  for (const dtype of ["float32", "float64"]) {
+    const a = array(
+      [
+        [1, 2, 3],
+        [2, 4, NaN],
+        [NaN, NaN, NaN],
+        [1, 1, 1],
+      ],
+      dtype,
+    ).T.slice("::-1", "::-1");
+    const opts = { axis: 0, ddof: 2, keepdims: true };
+    eq(np.nanvar(a, opts), [[0, NaN, NaN, 2]]);
+    const root = dtype === "float32" ? Math.fround(Math.SQRT2) : Math.SQRT2;
+    eq(np.nanstd(a, opts), [[0, NaN, NaN, root]]);
+    eq(np.nanstd(a, 0, 3), [NaN, NaN, NaN, NaN]);
+  }
+  for (const op of [np.nanvar, np.nanstd]) {
+    eq(op([1, 2], null, 2), NaN);
+    eq(op(new Int16Array([1, 2]), null, 2), Infinity);
+    eq(op([], null, -1), 0);
+    eq(op([NaN], null, -1), 0);
+  }
+  eq(np.var([1, 2], null, 2), Infinity);
+  eq(np.std([1, 2], null, 2), Infinity);
+});
 test("covariance preserves small differences and restores each pair's units", () => {
   const x = [1e16, 1e16 + 2];
   eq(np.cov(x), 2);

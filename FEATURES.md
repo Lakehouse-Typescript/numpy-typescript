@@ -117,6 +117,8 @@ console.log(a.sub(center).div(scale).tolist()); // [[-1, -1], [0, 0], [1, 1]]
 
 Use `axis: null` for all dimensions and `axis: -1` for the last. Multiple axes fit in an array. `keepdims` preserves length-one dimensions. Variance and standard deviation use a divisor of `count - ddof` with `ddof` defaulting to zero. Use `std(a, axis, ddof, keepdims)` or a single options object.
 
+For floating-point inputs, `nanvar` and `nanstd` count non-NaN values in each slice. A slice with `count <= ddof` returns `NaN`. Integer and boolean inputs follow `var` and `std`.
+
 | Task            | Functions                                                                                                                                                                |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Reduce and scan | `sum`, `prod`, `min`, `max`, `ptp`, `all`, `any`, `argmin`, `argmax`, `cumsum`, `cumprod`, `diff`                                                                        |

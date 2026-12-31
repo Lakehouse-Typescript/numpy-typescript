@@ -125,7 +125,11 @@ Use `axis: null` for all dimensions and `axis: -1` for the last. Multiple axes f
 | Order and group | `sort`, `argsort`, `lexsort`, `searchsorted`, `bincount`, `digitize`, `histogram`, `histogram_bin_edges`                                                                 |
 | Sets            | `unique`, `unique_all`, `isin`, `union1d`, `intersect1d`, `setdiff1d`, `setxor1d`                                                                                        |
 
-Sorts return new arrays and preserve ties. `unique_all` returns `values`, `indices`, `inverse_indices`, and `counts`. Quantiles use linear interpolation. `histogram` returns `[counts, edges]` and includes the right edge of the final bin.
+Sorts return new arrays and preserve ties. `unique_all` returns `values`, `indices`, `inverse_indices`, and `counts`. Quantiles use linear interpolation.
+
+`histogram(a, bins, limits, density, weights)` returns `[counts, edges]`. Each bin includes its left edge. The final bin also includes its right edge. Weights must have the same shape as the samples. Both can be strided views.
+
+Pass a bin count for equal-width bins or supply a nondecreasing list of edges. If floating-point rounding would give two generated edges the same value, `histogram` and `histogram_bin_edges` throw a `RangeError`. Choose fewer bins or a wider range. Explicit edges may repeat and must be free of `NaN`.
 
 ## Linear algebra
 

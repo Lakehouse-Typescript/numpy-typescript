@@ -190,6 +190,13 @@ for (let trial = 0; trial < count; trial++) {
   check("trapezoid", [a]);
   check("interp", [a, np.arange(k), v]);
   check("histogram", [b, 5], np.histogram(b, 5)[0]);
+  const weights = np.abs(b).add(0.5);
+  for (const args of [
+    [missing, 7, [-2, 2], false, weights],
+    [shifted, [-3, -1, 0, 0.5, 3], null, true, weights],
+  ]) {
+    check("histogram", args, np.histogram(...args)[0]);
+  }
   const spd = b.matmul(b.T).add(np.eye(n).mul(0.25)),
     rhs = sample(n);
   for (const op of ["inv", "cholesky", "det", "eigvalsh"])

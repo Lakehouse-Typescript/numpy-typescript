@@ -1,6 +1,13 @@
-import { type Input, asarray, broadcast_to, zeros } from "./array.js";
+import {
+  type Input,
+  type NDArray,
+  asarray,
+  broadcast_to,
+  zeros,
+} from "./array.js";
 import {
   type Axis,
+  type TypedArray,
   axisIndex,
   axesOf,
   dim,
@@ -101,6 +108,54 @@ export function corrcoef(x: Input, y: Input | null = null, rowvar = true) {
     }
   return products.squeeze();
 }
+
+// Contiguous arrays form one run. For views, advance the two last-axis
+// strides independently and let walk handle the outer dimensions.
+function histogramLines(
+  a: NDArray,
+  w: NDArray | null,
+  visit: (
+    length: number,
+    p: number,
+    step: number,
+    q: number,
+    weightStep: number,
+  ) => void,
+) {
+  if (a.isContiguous && (!w || w.isContiguous)) {
+    visit(a.size, a.offset, 1, w?.offset ?? 0, 1);
+    return;
+  }
+  const k = a.ndim - 1,
+    length = a.shape[k],
+    step = a.strides[k];
+  const strides = w ? [a.strides, w.strides] : [a.strides];
+  const offsets = w ? [a.offset, w.offset] : [a.offset];
+  walk(a.shape.slice(0, k), strides, offsets, (_, [p, q]) =>
+    visit(length, p, step, q ?? 0, w?.strides[k] ?? 0),
+  );
+}
+
+function histogramRange(a: NDArray) {
+  if (!a.size) {
+    return [0, 1];
+  }
+  const { data } = a;
+  let lo = Infinity,
+    hi = -Infinity;
+  histogramLines(a, null, (length, p, step) => {
+    let min = lo,
+      max = hi;
+    for (let i = 0; i < length; i++, p += step) {
+      min = Math.min(min, data[p]);
+      max = Math.max(max, data[p]);
+    }
+    lo = min;
+    hi = max;
+  });
+  return [lo, hi];
+}
+
 export function histogram_bin_edges(
   value: Input,
   bins: Input = 10,
@@ -108,25 +163,105 @@ export function histogram_bin_edges(
 ) {
   if (typeof bins !== "number") {
     const edges = asarray(bins);
-    if (
-      edges.ndim !== 1 ||
-      edges.size < 2 ||
-      diff(edges.astype("float64", false)).lt(0).any().item()
-    )
+    if (edges.ndim !== 1 || edges.size < 2) {
       throw new RangeError("Expected increasing bin edges");
-    return edges.copy();
+    }
+    const copy = edges.copy();
+    for (let i = 1; i < copy.size; i++) {
+      if (!(copy.data[i] >= copy.data[i - 1])) {
+        throw new RangeError("Expected increasing bin edges");
+      }
+    }
+    return copy;
   }
-  if (!dim(bins)) throw new RangeError("Expected at least one bin");
+  if (!dim(bins)) {
+    throw new RangeError("Expected at least one bin");
+  }
   const a = asarray(value);
-  let [lo, hi] = limits ?? (a.size ? [a.min().item(), a.max().item()] : [0, 1]);
-  if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo > hi)
+  let [lo, hi] = limits ?? histogramRange(a);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo > hi) {
     throw new RangeError("Expected a finite ordered range");
+  }
   if (lo === hi) {
     lo -= 0.5;
     hi += 0.5;
   }
-  return linspace(lo, hi, bins + 1);
+  const edges = linspace(lo, hi, bins + 1);
+  for (let i = 1; i < edges.size; i++) {
+    if (!(edges.data[i] > edges.data[i - 1])) {
+      throw new RangeError("Too many bins for data range");
+    }
+  }
+  return edges;
 }
+
+// Group explicit edges by the same estimate used for samples. Since the
+// estimate is monotone, only edges in the sample's group need comparisons.
+function histogramOffsets(edges: TypedArray, scale: number, samples: number) {
+  const n = edges.length - 1;
+  // Only build the index when at least four samples share each bin on average.
+  if (
+    samples < 4 * n ||
+    n > 0xffffffff ||
+    !Number.isFinite(scale) ||
+    scale <= 0
+  ) {
+    return;
+  }
+  const offsets = new Uint32Array(n + 1);
+  let j = 1;
+  for (let i = 0; i <= n; i++) {
+    while (j < n && (edges[j] - edges[0]) * scale < i) {
+      j++;
+    }
+    offsets[i] = j;
+  }
+  return offsets;
+}
+
+// Search only the interior boundaries. The last bin includes the right endpoint.
+function searchBin(
+  edges: TypedArray,
+  x: number,
+  guess: number,
+  offsets?: Uint32Array,
+) {
+  let left = 1,
+    right = edges.length - 1;
+  if (offsets && guess < right) {
+    left = offsets[guess];
+    right = offsets[guess + 1];
+  }
+  while (left < right) {
+    const mid = Math.floor((left + right) / 2);
+    if (edges[mid] <= x) {
+      left = mid + 1;
+    } else {
+      right = mid;
+    }
+  }
+  return left - 1;
+}
+
+function normalizeHistogram(counts: NDArray, edges: TypedArray) {
+  const total = counts.sum().item();
+  for (let i = 0; i < counts.size; i++) {
+    const count = counts.data[i],
+      width = edges[i + 1] - edges[i];
+    if (width === Infinity) {
+      // Halve both endpoints before subtracting opposite finite extremes.
+      counts.data[i] = count / total / 2 / (edges[i + 1] / 2 - edges[i] / 2);
+    } else {
+      const height = count / width;
+      // Normalize first if division by the width overflows or underflows.
+      counts.data[i] =
+        Number.isFinite(height) && height !== 0
+          ? height / total
+          : count / total / width;
+    }
+  }
+}
+
 export function histogram(
   value: Input,
   bins: Input = 10,
@@ -137,21 +272,40 @@ export function histogram(
   const a = asarray(value),
     edges = histogram_bin_edges(a, bins, limits),
     w = weights === null ? null : asarray(weights);
-  if (w && !same(a.shape, w.shape))
+  if (w && !same(a.shape, w.shape)) {
     throw new RangeError("Weights must match input shape");
-  const counts = zeros(edges.size - 1),
-    ix = searchsorted(edges, a, "right");
-  for (let i = 0; i < a.size; i++) {
-    const j = a.item(i) === edges.item(-1) ? counts.size - 1 : ix.data[i] - 1;
-    if (j >= 0 && j < counts.size) counts.data[j] += w ? w.item(i) : 1;
   }
-  return [
-    density
-      ? counts.div(diff(edges.astype("float64", false))).div(counts.sum())
-      : counts,
-    edges,
-  ] as const;
+  const counts = zeros(edges.size - 1),
+    boundaries = edges.data;
+  const n = counts.size,
+    lo = boundaries[0],
+    hi = boundaries[n];
+  const scale = n / (hi - lo);
+  const offsets =
+    typeof bins === "number"
+      ? undefined
+      : histogramOffsets(boundaries, scale, a.size);
+  histogramLines(a, w, (length, p, step, q, weightStep) => {
+    for (let i = 0; i < length; i++, p += step, q += weightStep) {
+      const x = a.data[p];
+      if (!(x >= lo && x <= hi)) {
+        continue;
+      }
+      // Check the actual edges for roundoff, uneven bins and extreme spans.
+      const guess = Math.floor((x - lo) * scale);
+      const j =
+        guess < n && x >= boundaries[guess] && x < boundaries[guess + 1]
+          ? guess
+          : searchBin(boundaries, x, guess, offsets);
+      counts.data[j] += w ? w.data[q] : 1;
+    }
+  });
+  if (density) {
+    normalizeHistogram(counts, boundaries);
+  }
+  return [counts, edges] as const;
 }
+
 export function interp(
   value: Input,
   xp: Input,

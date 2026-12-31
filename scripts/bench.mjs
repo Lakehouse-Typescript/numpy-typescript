@@ -30,6 +30,13 @@ measure("add scalar to 1024 × 1024", () => a.add(2));
 measure("broadcast 1024 × 1024 + 1024", () => a.add(b));
 measure("sum 1024 × 1024", () => a.sum());
 measure("column means 1024 × 1024", () => a.mean(0));
+measure("histogram 1024 × 1024, 256 bins", () => np.histogram(a, 256)[0]);
+const edges = np.linspace(-1, 1, 257).map((x) => 4 * x ** 3);
+measure("histogram, 256 uneven bins", () => np.histogram(a, edges)[0]);
+measure(
+  "weighted histogram, transposed",
+  () => np.histogram(a.T, 256, [-4, 4], false, a)[0],
+);
 measure("multiply two 256 × 256 matrices", () => m.matmul(m));
 measure("real FFT, 16384 samples", () => np.fft.rfft(s).real);
 measure("inverse, 64 × 64", () => np.linalg.inv(m.slice(":64", ":64")));

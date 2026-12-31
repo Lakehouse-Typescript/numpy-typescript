@@ -163,6 +163,8 @@ The factorizations use double precision and target dense CPU workloads. Choose `
 
 `np.complex(real, imag)` broadcasts two real components. Access `.real` and `.imag`, or use `.get()` and `.item()` for a pair with `re` and `im` fields. Complex methods include `add`, `sub`, `mul`, `div`, `matmul`, `conj`, `abs`, `angle`, `reshape`, and `slice`.
 
+Complex division scales extreme values before combining products. For example, `z.div(z).item()` gives `{ re: 1, im: 0 }` for `z = np.complex(Number.MAX_VALUE, Number.MAX_VALUE)`, even though its magnitude overflows. Dividing by `np.complex(0, 0)` divides each component by zero, producing signed infinity for a nonzero component and `NaN` for zero.
+
 - Under `np.fft`, use `fft`, `ifft`, `rfft`, and `irfft` for a single axis. The `2` and `n` suffixes select two or more dimensions. Pass the original length to `irfft` for odd-length signals.
 - Normalization options are `"backward"` (default), `"forward"`, and `"ortho"`. Powers of two use radix-2 transforms. Other lengths use Bluestein convolution.
 - `fftfreq`, `rfftfreq`, `fftshift`, and `ifftshift` manage frequency bins.

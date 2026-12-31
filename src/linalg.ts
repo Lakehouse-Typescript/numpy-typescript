@@ -56,7 +56,6 @@ function eliminate(a: NDArray, b?: NDArray) {
     for (let i = k + 1; i < n; i++)
       if (Math.abs(u[i * n + k]) > Math.abs(u[pivot * n + k])) pivot = i;
     if (u[pivot * n + k] === 0) {
-      if (b) throw new LinAlgError("Singular matrix");
       return { sign: 0, log: -Infinity, rhs };
     }
     if (pivot !== k) {
@@ -104,9 +103,13 @@ export function solve(left: Input, right: Input) {
   const x = broadcast_to(a, [...batch, n, n]),
     y = broadcast_to(vector ? b.reshape(n, 1) : b, [...batch, n, m]),
     out = zeros([...batch, n, ...(vector ? [] : [m])]);
-  walk(batch, [], [], (i, _, idx) =>
-    out.data.set(eliminate(x.slice(...idx), y.slice(...idx)).rhs, i * n * m),
-  );
+  walk(batch, [], [], (i, _, idx) => {
+    const { sign, rhs } = eliminate(x.slice(...idx), y.slice(...idx));
+    if (sign === 0) {
+      throw new LinAlgError("Singular matrix");
+    }
+    out.data.set(rhs, i * n * m);
+  });
   return out;
 }
 export function inv(value: Input) {
@@ -323,23 +326,30 @@ function complete(u: NDArray, j: number) {
   throw new LinAlgError("Could not complete the orthogonal basis");
 }
 // One-sided Jacobi avoids squaring the condition number via A.T @ A.
-function tallSVD(a: NDArray, full: boolean): [NDArray, NDArray, NDArray] {
+// Only the two columns touched by a rotation need their norms recomputed.
+function jacobiColumns(a: NDArray, v?: NDArray) {
   finite(a);
   const [m, n] = a.shape,
     b = a.astype("float64"),
-    v = identity(n);
+    lengths = range(n).map((k) => norm2(b.data, k, n));
   for (let sweep = 0; ; sweep++) {
     let changed = false;
     for (let p = 0; p < n; p++)
       for (let q = p + 1; q < n; q++) {
-        const l = norm2(b.data, p, n),
-          r = norm2(b.data, q, n);
-        if (!l || !r) continue;
+        const l = lengths[p],
+          r = lengths[q];
+        if (!l) {
+          break;
+        }
+        if (!r) {
+          continue;
+        }
         let corr = 0;
         for (let i = 0; i < m; i++)
           corr += (b.data[i * n + p] / l) * (b.data[i * n + q] / r);
         if (Math.abs(corr) <= Number.EPSILON * Math.max(m, 4)) continue;
         const [c, s] = rotation((r / l - l / r) / (2 * corr));
+        changed = true;
         // Extreme ratios can underflow the rotation. Remove the projection in
         // normalized coordinates so a tiny parallel column cannot become a unit vector.
         if (s === 0) {
@@ -353,18 +363,26 @@ function tallSVD(a: NDArray, full: boolean): [NDArray, NDArray, NDArray] {
             b.data[i * n + small] =
               Math.abs(corr) >= 1 - 4 * Number.EPSILON ? 0 : residual * lo;
           }
-          changed = true;
+          lengths[small] = norm2(b.data, small, n);
           continue;
         }
         rotateColumns(b, p, q, c, s);
-        rotateColumns(v, p, q, c, s);
-        changed = true;
+        if (v) {
+          rotateColumns(v, p, q, c, s);
+        }
+        lengths[p] = norm2(b.data, p, n);
+        lengths[q] = norm2(b.data, q, n);
       }
     if (!changed) break;
     if (sweep >= 100)
       throw new LinAlgError("Singular value iteration failed to converge");
   }
-  const lengths = range(n).map((k) => norm2(b.data, k, n)),
+  return { b, lengths };
+}
+function tallSVD(a: NDArray, full: boolean): [NDArray, NDArray, NDArray] {
+  const [m, n] = a.shape,
+    v = identity(n),
+    { b, lengths } = jacobiColumns(a, v),
     order = range(n).sort((i, j) => lengths[j] - lengths[i]);
   const s = asarray(order.map((k) => lengths[k])),
     width = full ? m : n,
@@ -396,7 +414,12 @@ export function svd(
   ) as [NDArray, NDArray, NDArray];
 }
 export function svdvals(value: Input) {
-  return svd(value, false)[1];
+  const a = matrix(value),
+    [m, n] = a.shape.slice(-2);
+  return batched(a, [[Math.min(m, n)]], (x) => {
+    const { lengths } = jacobiColumns(m >= n ? x : x.T);
+    return [asarray(lengths.sort((l, r) => r - l))];
+  })[0];
 }
 function cutoff(s: NDArray, rcond: number) {
   return (s.size ? s.item(0) : 0) * rcond;
@@ -504,11 +527,15 @@ export function norm(
     : out;
 }
 export function cond(value: Input, p: NormOrder = null) {
-  const a = matrix(value);
+  const spectral = p === null || p === 2 || p === -2,
+    a = matrix(value, !spectral),
+    [m, n] = a.shape.slice(-2);
+  if (!m || !n) {
+    throw new LinAlgError("Expected a nonempty matrix");
+  }
   return batched(a, [[]], (x) => {
-    if (p === null || p === 2 || p === -2) {
+    if (spectral) {
       const s = svdvals(x);
-      if (!s.size) throw new LinAlgError("Expected a nonempty matrix");
       return [
         asarray(
           s.item(0) === 0
@@ -519,7 +546,13 @@ export function cond(value: Input, p: NormOrder = null) {
         ),
       ];
     }
-    if (!det(x).item()) return [asarray(Infinity)];
-    return [multiply(matrixNorm(x, p), matrixNorm(inv(x), p))];
+    // A nonzero determinant can underflow. Detect a zero pivot during inversion.
+    const y = x.astype("float64", false),
+      { sign, rhs } = eliminate(y, identity(n));
+    if (sign === 0) {
+      return [asarray(Infinity)];
+    }
+    const inverse = new NDArray(rhs, y.shape);
+    return [multiply(matrixNorm(y, p), matrixNorm(inverse, p))];
   })[0];
 }

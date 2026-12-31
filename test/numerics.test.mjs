@@ -380,6 +380,58 @@ test("Householder QR and Jacobi SVD give orthogonal factors for full and deficie
     );
   }
 });
+test("svdvals agrees with reduced SVD on strided batches and deficient matrices", () => {
+  const a = array([
+    [1, 2, 0],
+    [3, 5, 0],
+  ]);
+  const batch = np.stack([a, a.mul(2), zeros(a.shape)]).slice("::-1", ":", "::-1");
+  for (const x of [
+    batch,
+    batch.swapaxes(-1, -2),
+    np.broadcast_to(a, [2, 3, 2, 3]),
+    ones([6, 4]),
+    array([[1e200, 1e-200], [0, 1e-200]]),
+    zeros([3, 0]),
+    zeros([2, 0, 3]),
+    zeros([0, 2, 3]),
+  ]) {
+    const before = x.copy();
+    const s = la.svdvals(x);
+    const expected = la.svd(x, false)[1];
+    assert.deepEqual(s.shape, expected.shape);
+    eq(s, expected.tolist());
+    assert.ok(np.array_equal(x, before));
+  }
+  eq(la.svdvals(np.diag([0, 3, -5, 3])), [5, 3, 3, 0]);
+  eq(la.matrix_rank(batch), [0, 2, 2]);
+  assert.throws(() => la.svdvals([[1, Infinity]]), la.LinAlgError);
+  assert.throws(() => la.svdvals([[NaN]]), la.LinAlgError);
+});
+test("condition numbers distinguish determinant underflow from singularity", () => {
+  const scaled = eye(64).mul(1e-6);
+  eq(la.det(scaled), 0);
+  close(la.cond(scaled, 1), 1);
+  close(la.cond(scaled, "fro"), 64);
+  const small = np.diag([1e-200, 2e-200]);
+  const batch = np.stack([small, zeros([2, 2]), eye(2)]).slice("::-1", "::-1");
+  for (const p of [1, -1, Infinity, -Infinity]) {
+    close(la.cond(batch, p), [1, Infinity, p > 0 ? 2 : 0.5]);
+  }
+  close(la.cond(small, "fro"), 2.5);
+  close(la.cond(small, "nuc"), 4.5);
+  assert.throws(() => la.inv(zeros([2, 2])), la.LinAlgError);
+  assert.throws(() => la.cond(zeros([0, 2, 3]), 1), la.LinAlgError);
+  assert.throws(() => la.cond(zeros([0, 0]), "fro"), la.LinAlgError);
+  eq(la.cond(zeros([0, 2, 2]), 1), []);
+});
+test("condition numbers take absolute values in double precision", () => {
+  const a = array([[-128, 0], [0, 1]], "int8");
+  for (const p of [1, Infinity]) {
+    eq(la.cond(a, p), 128);
+    eq(la.cond(a, -p), 1 / 128);
+  }
+});
 test("least squares and matrix norms", () => {
   const a = array([
     [1, 0],

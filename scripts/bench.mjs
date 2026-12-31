@@ -45,3 +45,8 @@ measure(
 measure("multiply two 256 × 256 matrices", () => m.matmul(m));
 measure("real FFT, 16384 samples", () => np.fft.rfft(s).real);
 measure("inverse, 64 × 64", () => np.linalg.inv(m.slice(":64", ":64")));
+const dense = m.slice(":64", ":64").copy();
+const padded = np.zeros([96, 96]);
+padded.slice(":", ":8").assign(m.slice(":96", ":8"));
+measure("singular values, 64 × 64", () => np.linalg.svdvals(dense));
+measure("rank, 96 × 8 padded to 96 × 96", () => np.linalg.matrix_rank(padded));

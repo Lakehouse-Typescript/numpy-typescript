@@ -210,6 +210,10 @@ for (let trial = 0; trial < count; trial++) {
   check("linalg.solve", [np.stack([spd, spd.mul(2)]), sample([1, n, m])]);
   for (const op of ["svdvals", "pinv", "matrix_rank", "norm", "cond"])
     check("linalg." + op, [b]);
+  check("linalg.svdvals", [np.stack([b, shifted, np.zeros(b.shape)])]);
+  for (const order of [1, -1, "fro", "nuc"]) {
+    check("linalg.cond", [spd.mul(1e-100), order]);
+  }
   check("linalg.lstsq", [b, rhs], np.linalg.lstsq(b, rhs)[0]);
   check("linalg.norm", [a, 2, -1]);
   check("linalg.norm", [a, "fro", [1, 2]]);

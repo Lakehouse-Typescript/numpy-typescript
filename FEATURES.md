@@ -128,7 +128,7 @@ For floating-point inputs, `nanvar` and `nanstd` count non-NaN values in each sl
 | Order and group | `sort`, `argsort`, `lexsort`, `searchsorted`, `bincount`, `digitize`, `histogram`, `histogram_bin_edges`                                                                 |
 | Sets            | `unique`, `unique_all`, `isin`, `union1d`, `intersect1d`, `setdiff1d`, `setxor1d`                                                                                        |
 
-`searchsorted` and `digitize` can return the length of the key or bin vector. For example, `np.searchsorted(np.broadcast_to([7], [2 ** 32]), 8).item()` returns `4294967296`. A broadcast vector shares one stored key, so this lookup requires no large allocation.
+`searchsorted` and `digitize` can return the length of the key or bin vector. For example, `np.searchsorted(np.broadcast_to([7], [2 ** 32]), 8).item()` returns `4294967296`. A broadcast vector shares one stored key, so memory use stays constant for this lookup.
 
 Sorts return new arrays and preserve ties. `unique_all` returns `values`, `indices`, `inverse_indices`, and `counts`. Quantiles use linear interpolation.
 

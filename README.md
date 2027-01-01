@@ -2,7 +2,7 @@
 
 Fit a least-squares model, analyze a signal or apply the same calculation to every row of a matrix. NumPy TypeScript works with multidimensional arrays in Node.js and browsers. Use NumPy files to exchange arrays and Fourier spectra with Python.
 
-Node.js 20+ · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Next step](#check-a-reversed-view) · [Features](https://github.com/Lakehouse-Typescript/numpy-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/numpy-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
+Node.js 20+ · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Check a reversed view](#check-a-reversed-view) · [Features](https://github.com/Lakehouse-Typescript/numpy-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/numpy-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
 
 ## Quick start
 

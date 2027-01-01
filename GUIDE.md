@@ -1,6 +1,8 @@
 # NumPy array operations and Python interchange
 
-[Quick start](README.md) · [Install a local build](#install-a-local-build) · [Find the median of each feature](#find-the-median-of-each-feature) · [Measure each row of a view](#measure-each-row-of-a-view) · [Keep Arrow nulls](#keep-arrow-nulls) · [Fit a fare model](#fit-a-fare-model) · [Align readings to a regular grid](#align-readings-to-a-regular-grid) · [Exchange arrays with Python](#exchange-arrays-with-python)
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [Features](FEATURES.md)
+
+[Install a local build](#install-a-local-build) · [Find the median of each feature](#find-the-median-of-each-feature) · [Measure each row of a view](#measure-each-row-of-a-view) · [Keep Arrow nulls](#keep-arrow-nulls) · [Fit a fare model](#fit-a-fare-model) · [Align readings to a regular grid](#align-readings-to-a-regular-grid) · [Exchange arrays with Python](#exchange-arrays-with-python)
 
 ## Install a local build
 

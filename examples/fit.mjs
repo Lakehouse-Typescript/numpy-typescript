@@ -1,3 +1,5 @@
+// Run `npm run demo` from the repository root.
+
 import { np } from "numpy-typescript";
 
 // Estimate the fixed fee and price per kilometre from trip receipts.

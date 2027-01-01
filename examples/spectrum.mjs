@@ -1,3 +1,5 @@
+// Run `npm run demo` from the repository root.
+
 import np from "numpy-typescript";
 
 // A one-second measurement with a strong 37 Hz tone and a weaker harmonic.

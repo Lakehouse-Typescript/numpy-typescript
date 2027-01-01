@@ -1,8 +1,12 @@
 # Numerical array guide
 
+[Project overview](README.md) · [Quick start](README.md#quick-start) · [Guide](GUIDE.md)
+
 [Storage](#storage-and-ownership) · [Indexing](#selecting-and-writing-values) · [Shapes](#shapes-and-broadcasting) · [Statistics](#statistics-and-ordering) · [Linear algebra](#linear-algebra) · [Spectra](#complex-arrays-and-spectra) · [Sampling](#random-sampling) · [Exchange](#file-exchange)
 
-Examples use `import np from "numpy-typescript"`. Named exports use the same functions. The package provides the types `Input`, `Shape`, `Axis`, `Index`, `DType`, `TypedArray`, `NDArray`, and `ComplexArray`.
+Follow the examples with `import np from "numpy-typescript"`, or import individual functions by name.
+
+For TypeScript annotations, the package exports `Input`, `Shape`, `Axis`, `Index`, `DType`, `TypedArray`, `NDArray`, and `ComplexArray`.
 
 ## Storage and ownership
 

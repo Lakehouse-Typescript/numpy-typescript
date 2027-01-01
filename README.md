@@ -2,7 +2,7 @@
 
 Fit a least-squares model, analyze a signal or apply the same calculation to every row of a matrix. NumPy TypeScript works with multidimensional arrays in Node.js and browsers. Use NumPy files to exchange arrays and Fourier spectra with Python.
 
-Node.js 20+ · [Quick start](#quick-start) · [Next step](#check-a-reversed-view) · [Features](https://github.com/Lakehouse-Typescript/numpy-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/numpy-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
+Node.js 20+ · [Quick start](#quick-start) · [Install from source](#install-from-source) · [Next step](#check-a-reversed-view) · [Features](https://github.com/Lakehouse-Typescript/numpy-typescript/blob/main/FEATURES.md) · [Guide](https://github.com/Lakehouse-Typescript/numpy-typescript/blob/main/GUIDE.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
 
 ## Quick start
 
@@ -41,3 +41,17 @@ The output shows the centered observations and their sample covariance matrix. U
 The [unit price example](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs/blob/main/docs/guides/independent-packages.md#calculate-unit-prices) reverses the rows of a matrix and reorders the matching totals. The prices stay at `3` for tea and `5` for coffee.
 
 [Array examples](GUIDE.md) · [Exchange arrays with Python](GUIDE.md#exchange-arrays-with-python) · [Numerical model](GUIDE.md#numerical-model)
+
+## Install from source
+
+From the repository root, build the package and try it in a temporary project.
+
+```sh
+npm install
+app=$(mktemp -d)
+npm pack --silent --pack-destination "$app"
+npm --prefix "$app" install "$app"/*.tgz
+(cd "$app" && node --input-type=module -e "import { np } from 'numpy-typescript'; console.log(np.array([2, 3]).sum().item())")
+```
+
+The array contains `2` and `3`. Their sum is `5`.

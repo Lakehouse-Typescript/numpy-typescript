@@ -124,3 +124,6 @@ export type { FFTNorm } from "./fft.js";
 export { array2string, type PrintOptions } from "./format.js";
 
 export * as ma from "./ma/index.js";
+export type { NormOrder } from "./linalg.js";
+export type { MaskedArray, MaskedView, ArrowBuffers } from "./ma/index.js";
+export type { ArrowVector } from "./ma/arrow.js";

@@ -445,7 +445,7 @@ export function lstsq(
       : zeros(0);
   return [x, residuals, rank, s];
 }
-type NormOrder = number | "fro" | "nuc" | null;
+export type NormOrder = number | "fro" | "nuc" | null;
 function matrixNorm(x: NDArray, ord: NormOrder) {
   if (ord === null || ord === "fro") return asarray(frobenius(x));
   if (ord === "nuc") return svdvals(x).sum();

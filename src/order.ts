@@ -64,22 +64,25 @@ export function searchsorted(
 function singleAddress(a: NDArray) {
   return a.size > 0 && a.strides.every((s, i) => s === 0 || a.shape[i] === 1);
 }
-export function unique(value: Input) {
-  const a = asarray(value);
+function addValues(seen: Set<number>, a: NDArray) {
   if (singleAddress(a)) {
-    const v = a.data[a.offset];
-    return asarray([v === 0 ? 0 : v], a.dtype);
-  }
-  const seen = new Set<number>();
-  if (a.isContiguous) {
+    seen.add(a.data[a.offset]);
+  } else if (a.isContiguous) {
     for (let i = 0; i < a.size; i++) seen.add(a.data[a.offset + i]);
   } else {
     for (const v of a) seen.add(v);
   }
+  return seen;
+}
+function sortedValues(seen: Set<number>, dtype: NDArray["dtype"]) {
   const sorted = Array.from(seen).sort(compare);
-  const out = zeros(sorted.length, a.dtype);
+  const out = zeros(sorted.length, dtype);
   out.data.set(sorted);
   return out;
+}
+export function unique(value: Input) {
+  const a = asarray(value);
+  return sortedValues(addValues(new Set<number>(), a), a.dtype);
 }
 export function unique_all(value: Input) {
   const a = asarray(value);
@@ -122,12 +125,21 @@ export function unique_all(value: Input) {
   return { values, indices, counts, inverse_indices };
 }
 export function isin(value: Input, test: Input, invert = false) {
-  const set = new Set(asarray(test));
+  const set = addValues(new Set<number>(), asarray(test));
   set.delete(NaN);
   return asarray(value).map((x) => set.has(x) !== invert, "bool");
 }
 export function union1d(a: Input, b: Input) {
-  return unique(asarray([...asarray(a), ...asarray(b)], result_type(a, b)));
+  const x = typeof a === "number" || typeof a === "boolean" ? a : asarray(a);
+  const y = typeof b === "number" || typeof b === "boolean" ? b : asarray(b);
+  const dtype = result_type(x, y);
+  const seen = new Set<number>();
+  // Only weak scalars can narrow during promotion. Cast before deduplication.
+  for (const input of [x, y]) {
+    const scalar = typeof input === "number" || typeof input === "boolean";
+    addValues(seen, asarray(input, scalar ? dtype : undefined));
+  }
+  return sortedValues(seen, dtype);
 }
 export function intersect1d(a: Input, b: Input) {
   const u = unique(a);
@@ -140,8 +152,8 @@ export function setdiff1d(a: Input, b: Input) {
 export function setxor1d(a: Input, b: Input) {
   const x = asarray(a),
     y = asarray(b),
-    left = new Set(x),
-    right = new Set(y),
+    left = addValues(new Set<number>(), x),
+    right = addValues(new Set<number>(), y),
     out: number[] = [];
   // Deduplicate within each input, but NaN never matches across inputs.
   for (const v of left) if (Number.isNaN(v) || !right.has(v)) out.push(v);
@@ -158,9 +170,18 @@ export function bincount(
   if (x.ndim !== 1 || (w && (w.ndim !== 1 || w.size !== x.size)))
     throw new RangeError("Expected matching vectors");
   let n = dim(minlength);
-  for (const i of x) n = Math.max(n, dim(i) + 1);
+  const step = x.strides[0];
+  if (x.size && step === 0 && !w) {
+    const bin = dim(x.data[x.offset]);
+    const out = zeros(Math.max(n, bin + 1));
+    out.data[bin] = x.size;
+    return out;
+  }
+  for (let j = 0, p = x.offset; j < x.size; j++, p += step)
+    n = Math.max(n, dim(x.data[p]) + 1);
   const out = zeros(n);
-  for (let j = 0; j < x.size; j++) out.data[x.item(j)] += w ? w.item(j) : 1;
+  for (let j = 0, p = x.offset; j < x.size; j++, p += step)
+    out.data[x.data[p]] += w ? w.data[w.offset + j * w.strides[0]] : 1;
   return out;
 }
 export function digitize(value: Input, bins: Input, right = false) {

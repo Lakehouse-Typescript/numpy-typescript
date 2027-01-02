@@ -73,21 +73,40 @@ export function unique(value: Input) {
   return asarray(Array.from(new Set(a)).sort(compare), a.dtype);
 }
 export function unique_all(value: Input) {
-  const a = asarray(value),
-    values = unique(a),
-    indices = zeros(values.size, a.size > 0x80000000 ? "float64" : "int32"),
-    counts = zeros(values.size, a.size > 0x7fffffff ? "float64" : "int32"),
-    inverse_indices = zeros(
-      a.shape,
-      values.size > 0x80000000 ? "float64" : "int32",
-    );
-  if (values.size === 1) {
+  const a = asarray(value);
+  const map = new Map<number, number>();
+  const contiguous = a.isContiguous;
+  const read = (i: number) => (contiguous ? a.data[a.offset + i] : a.item(i));
+  // Unlike unique, unique_all keeps each NaN in its own trailing slot.
+  let nanCount = 0;
+  if (singleAddress(a)) {
+    const v = a.data[a.offset];
+    if (Number.isNaN(v)) nanCount = a.size;
+    else map.set(v, 0);
+  } else {
+    for (let i = 0; i < a.size; i++) {
+      const v = read(i);
+      if (Number.isNaN(v)) nanCount++;
+      else map.set(v, 0);
+    }
+  }
+  const n = map.size + nanCount;
+  const values = zeros(n, a.dtype),
+    indices = zeros(n, a.size > 0x80000000 ? "float64" : "int32"),
+    counts = zeros(n, a.size > 0x7fffffff ? "float64" : "int32"),
+    inverse_indices = zeros(a.shape, n > 0x80000000 ? "float64" : "int32");
+  let next = 0;
+  for (const v of map.keys()) values.data[next++] = v;
+  if (nanCount) values.data.fill(NaN, next);
+  if (n === 1) {
     counts.data[0] = a.size;
     return { values, indices, counts, inverse_indices };
   }
-  const map = new Map(Array.from(values, (v, i) => [v, i] as const));
+  values.data.subarray(0, next).sort();
+  for (let i = 0; i < next; i++) map.set(values.data[i], i);
   for (let i = 0; i < a.size; i++) {
-    const j = map.get(a.item(i))!;
+    const v = read(i);
+    const j = Number.isNaN(v) ? next++ : map.get(v)!;
     if (counts.data[j]++ === 0) indices.data[j] = i;
     inverse_indices.data[i] = j;
   }

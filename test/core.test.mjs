@@ -229,8 +229,10 @@ test("ordering, stable ties, unique inverse and counting", () => {
   const a = array([2, NaN, 3, 2, NaN, 0]);
   eq(np.argsort(a), [5, 0, 3, 2, 1, 4]);
   const { values, counts, inverse_indices, indices } = np.unique_all(a);
-  eq(counts, [1, 2, 1, 2]);
-  eq(indices, [5, 0, 2, 1]);
+  eq(counts, [1, 2, 1, 1, 1]);
+  eq(np.unique(a), [0, 2, 3, NaN]);
+  eq(indices, [5, 0, 2, 1, 4]);
+  eq(inverse_indices, [1, 3, 2, 1, 4, 0]);
   assert.ok(np.array_equal(values.index(inverse_indices), a, true));
   eq(np.searchsorted([1, 2, 2, 3], [2, 4], "right"), [3, 4]);
   eq(np.bincount([2, 0, 2], [1, 5, 9]), [5, 0, 10]);

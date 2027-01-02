@@ -12,9 +12,15 @@ test("unique reads a broadcast scalar at its actual offset", () => {
 });
 
 test("unique_all keeps dense writable inverse indices for one value", () => {
-  for (const input of [broadcast_to(NaN, [2, 2]), [[NaN, NaN], [NaN, NaN]]]) {
+  for (const input of [
+    broadcast_to(7, [2, 2]),
+    [
+      [7, 7],
+      [7, 7],
+    ],
+  ]) {
     const { values, indices, counts, inverse_indices } = unique_all(input);
-    assert.deepEqual([...values], [NaN]);
+    assert.deepEqual([...values], [7]);
     assert.deepEqual([...indices], [0]);
     assert.equal(counts.dtype, "int32");
     assert.deepEqual([...counts], [4]);
@@ -22,4 +28,15 @@ test("unique_all keeps dense writable inverse indices for one value", () => {
     inverse_indices.set(0, 1, 1);
     assert.deepEqual([...inverse_indices], [0, 1, 0, 0]);
   }
+});
+
+test("unique_all assigns each broadcast NaN its logical index", () => {
+  const result = unique_all(broadcast_to(NaN, [2, 2]));
+  assert.deepEqual([...result.values], [NaN, NaN, NaN, NaN]);
+  assert.deepEqual([...result.indices], [0, 1, 2, 3]);
+  assert.deepEqual([...result.counts], [1, 1, 1, 1]);
+  assert.deepEqual(result.inverse_indices.tolist(), [
+    [0, 1],
+    [2, 3],
+  ]);
 });

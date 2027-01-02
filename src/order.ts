@@ -95,7 +95,15 @@ export function setdiff1d(a: Input, b: Input) {
   return u.index(isin(u, b, true));
 }
 export function setxor1d(a: Input, b: Input) {
-  return union1d(setdiff1d(a, b), setdiff1d(b, a));
+  const x = asarray(a),
+    y = asarray(b),
+    left = new Set(x),
+    right = new Set(y),
+    out: number[] = [];
+  // Deduplicate within each input, but NaN never matches across inputs.
+  for (const v of left) if (Number.isNaN(v) || !right.has(v)) out.push(v);
+  for (const v of right) if (Number.isNaN(v) || !left.has(v)) out.push(v);
+  return asarray(out.sort(compare), result_type(x, y));
 }
 export function bincount(
   value: Input,

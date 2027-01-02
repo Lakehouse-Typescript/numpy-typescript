@@ -496,10 +496,16 @@ export const nanmedian = (a: Input, axis: Reduction = null, keepdims = false) =>
   quantiles(a, 0.5, axis, keepdims, true, true);
 export function diff(value: Input, n = 1, axis = -1) {
   let a = asarray(value);
-  const k = axisIndex(axis, a.ndim);
   if (integer(n) < 0) throw new RangeError("Order must be nonnegative");
+  if (n === 0) return a;
+  const k = axisIndex(axis, a.ndim);
+  if (n >= a.shape[k] || a.size === 0) {
+    const shape = a.shape.slice();
+    shape[k] = Math.max(0, shape[k] - n);
+    return zeros(shape, a.dtype);
+  }
   const before = range(k).map(() => ":");
-  for (let i = 0; i < n && a.shape[k]; i++) {
+  for (let i = 0; i < n; i++) {
     const l = a.slice(...before, ":-1"),
       r = a.slice(...before, "1:");
     a = a.dtype === "bool" ? r.ne(l) : subtract(r, l);

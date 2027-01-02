@@ -44,7 +44,7 @@ type Kind =
   | "argmin";
 function outputType(dt: DType, kind: Kind): DType {
   if (kind === "all" || kind === "any") return "bool";
-  if (kind === "argmax" || kind === "argmin" || kind === "count")
+  if (kind === "argmax" || kind === "argmin")
     return "int32";
   if (kind === "min" || kind === "max") return dt;
   return dt === "float32" ? "float32" : "float64";
@@ -87,6 +87,40 @@ function reduce(
   const { shape, strides, length } = reductionPlan(a, axes, keepdims);
   if (extreme && !length)
     throw new RangeError("Cannot reduce an empty axis with " + kind);
+  if (kind === "count") {
+    const out = zeros(shape, length > 0x7fffffff ? "float64" : "int32");
+    if (!a.size) return out;
+    if (a.isContiguous && out.size === 1) {
+      let count = 0;
+      for (let i = 0; i < a.size; i++)
+        count += Number(a.data[a.offset + i] !== 0);
+      out.data[0] = count;
+      return out;
+    }
+    if (a.isContiguous && axes.length === 1) {
+      const width = product(a.shape.slice(axes[0] + 1));
+      let p = a.offset;
+      for (let base = 0; base < out.size; base += width)
+        for (let i = 0; i < length; i++)
+          for (let j = base; j < base + width; j++)
+            out.data[j] += Number(a.data[p++] !== 0);
+      return out;
+    }
+    // A broadcast axis contributes identical copies to the same output
+    // only when it is reduced.
+    const scan = a.shape.slice();
+    let copies = 1;
+    for (const k of axes) {
+      if (a.strides[k] === 0) {
+        copies *= scan[k];
+        scan[k] = 1;
+      }
+    }
+    walk(scan, [a.strides, strides], [a.offset, 0], (_, [p, j]) => {
+      if (a.data[p] !== 0) out.data[j] += copies;
+    });
+    return out;
+  }
   const out = zeros(shape, outputType(a.dtype, kind));
   const n = out.size,
     counts = new Float64Array(n),
@@ -173,7 +207,6 @@ function reduce(
           if (argOp) out.data[j] = axis === null ? i : ix;
         }
       } else if (kind === "prod") values[j] *= x;
-      else if (kind === "count") values[j] += Number(x !== 0);
       else if (kind === "all") {
         if (x === 0) values[j] = 0;
       } else if (x !== 0) values[j] = 1;

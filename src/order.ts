@@ -70,7 +70,16 @@ export function unique(value: Input) {
     const v = a.data[a.offset];
     return asarray([v === 0 ? 0 : v], a.dtype);
   }
-  return asarray(Array.from(new Set(a)).sort(compare), a.dtype);
+  const seen = new Set<number>();
+  if (a.isContiguous) {
+    for (let i = 0; i < a.size; i++) seen.add(a.data[a.offset + i]);
+  } else {
+    for (const v of a) seen.add(v);
+  }
+  const sorted = Array.from(seen).sort(compare);
+  const out = zeros(sorted.length, a.dtype);
+  out.data.set(sorted);
+  return out;
 }
 export function unique_all(value: Input) {
   const a = asarray(value);
@@ -174,8 +183,9 @@ export function digitize(value: Input, bins: Input, right = false) {
 export function argsortByKeys(keys: readonly Input[], axis = -1) {
   if (!keys.length) throw new RangeError("Expected sort keys");
   const arrays = keys.map((a) => asarray(a)),
-    first = arrays[0],
-    k = axisIndex(integer(axis), first.ndim),
+    first = arrays[0];
+  if (arrays.every((a) => a.ndim === 0)) return zeros([], "int32");
+  const k = axisIndex(integer(axis), first.ndim),
     s = first.shape.slice(),
     n = s[k];
   s[k] = 1;

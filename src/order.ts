@@ -18,6 +18,7 @@ function ordered(value: Input, axis: number | null, indices: boolean) {
   const a = axis === null ? asarray(value).ravel() : asarray(value),
     k = axisIndex(axis ?? 0, a.ndim);
   const out = zeros(a.shape, indices ? "int32" : a.dtype);
+  if (out.size === 0) return out;
   const n = a.shape[k],
     ix = range(n),
     s = a.shape.slice();
@@ -153,6 +154,7 @@ export function argsortByKeys(keys: readonly Input[], axis = -1) {
   )
     throw new RangeError("Key shape mismatch");
   const out = zeros(first.shape, "int32");
+  if (out.size === 0) return out;
   walk(
     s,
     [...arrays.map((a) => a.strides), out.strides],

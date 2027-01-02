@@ -61,16 +61,30 @@ export function searchsorted(
   }
   return positions(a, query, side === "right");
 }
+function singleAddress(a: NDArray) {
+  return a.size > 0 && a.strides.every((s, i) => s === 0 || a.shape[i] === 1);
+}
 export function unique(value: Input) {
   const a = asarray(value);
+  if (singleAddress(a)) {
+    const v = a.data[a.offset];
+    return asarray([v === 0 ? 0 : v], a.dtype);
+  }
   return asarray(Array.from(new Set(a)).sort(compare), a.dtype);
 }
 export function unique_all(value: Input) {
   const a = asarray(value),
     values = unique(a),
-    indices = zeros(values.size, "int32"),
-    counts = zeros(values.size, "int32"),
-    inverse_indices = zeros(a.shape, "int32");
+    indices = zeros(values.size, a.size > 0x80000000 ? "float64" : "int32"),
+    counts = zeros(values.size, a.size > 0x7fffffff ? "float64" : "int32"),
+    inverse_indices = zeros(
+      a.shape,
+      values.size > 0x80000000 ? "float64" : "int32",
+    );
+  if (values.size === 1) {
+    counts.data[0] = a.size;
+    return { values, indices, counts, inverse_indices };
+  }
   const map = new Map(Array.from(values, (v, i) => [v, i] as const));
   for (let i = 0; i < a.size; i++) {
     const j = map.get(a.item(i))!;
